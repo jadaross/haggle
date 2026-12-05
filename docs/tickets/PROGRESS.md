@@ -9,7 +9,7 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 | H0-00 | ✅ done | see `git log --grep H0-00` | Vitest + jsdom harness, chrome mock, fake Vinted, fixtures, pytest + Postgres |
 | H0-01 | ✅ done | see `git log --grep H0-01` | `lib/guard.js`, `lib/presence.js`, popup kill switch + breaker banner, static write test |
 | H0-02 | ✅ done | see `git log --grep H0-02` | `lib/vinted-client.js`; legacy `fetchNotifications` is now a shim (B6, B10 fixed). Verified live read-only. |
-| H0-07 | 🟡 code done, deploy blocked | see `git log --grep H0-07` | Migration `0002_v2_core`, `/v2` router, shared schemas + `docs/schemas/*.json`, `v2_opening` structured prompt, floor/content guard, `generate_structured`. 84 backend tests green. **Not deployed:** the Render Postgres no longer exists (see Blocked). |
+| H0-07 | ✅ done | see `git log --grep H0-07` | Migration `0002_v2_core`, `/v2` router, shared schemas + `docs/schemas/*.json`, `v2_opening` structured prompt, floor/content guard, `generate_structured`, `/admin/api-keys`. Deployed 5 Dec: deploy log shows `0001 → 0002_v2_core`; `/v2/settings` 401s on a bad key (so the DB is reachable), OpenAPI lists `/v2/*` with `/events/favourite` deprecated. |
 
 ## How to run the tests
 - `scripts/test.sh` runs both suites.
@@ -50,4 +50,5 @@ Running log for the ticket run. Newest entries at the bottom of each section.
   - `seller_options` money fields are `{amount, currency_code}`.
 
 ## Blocked / waiting on the user
-- **Render Postgres is gone (found 5 Dec 2026, H0-07).** The Render workspace has no Postgres instance, and the service's `DATABASE_URL` host no longer resolves (`socket.gaierror: Name or service not known` on live `/events/favourite` calls). The free database was created in April, so it has most likely expired. `/health` still returns 200 because it doesn't touch the DB, but every DB endpoint returns 500. H0-07 adds `alembic upgrade head` to the start command, so pushing it would fail the deploy until a database exists. Waiting on the user to choose a database.
+- ~~Render Postgres gone~~ **Resolved 5 Dec:** the April free DB had expired (host no longer resolved). With the user's OK a new free `haggle-db` (Postgres 16, `dpg-dca1d367bikc73fcu5b0-a`) was created; the user set `DATABASE_URL` to its internal URL. **It expires 4 Jan 2027.** Before then: upgrade it to a paid plan or move `DATABASE_URL` to a non-expiring Postgres, or the backend goes down again. The old data (including API keys) is lost; issue a new key with `POST /admin/api-keys`.
+- **User:** issue a new API key (the old one was in the deleted DB) and paste it into the popup.

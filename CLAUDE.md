@@ -127,6 +127,7 @@ All v2 tables are keyed by `api_key_hash`; money is integer minor units (pence).
 - `POST /v2/items/upsert`, `POST /v2/buyers/upsert` (batches ≤ 500), `POST /v2/audit` (guard entries), `GET|PUT /v2/settings` (partial PUT).
 - `Item`, `Buyer`, `Msg` (`app/schemas/v2.py`) are the extension's normalised models, camelCase, unknown fields rejected. After changing one run `python scripts/export_schemas.py` (writes `docs/schemas/*.json`; a test fails while they're stale).
 - `/events/favourite` is deprecated (one release, old extension only).
+- `POST /admin/api-keys` (header `X-Admin-Secret: $HAGGLE_SECRET_KEY`, hidden from OpenAPI) issues a new API key and returns the raw key once. Use it after a database reset; Render's free Postgres accepts no external connections.
 
 ### Models
 
