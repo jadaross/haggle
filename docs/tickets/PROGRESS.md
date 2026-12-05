@@ -7,6 +7,7 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 | Ticket | Status | Commit | Notes |
 |---|---|---|---|
 | H0-00 | ✅ done | see `git log --grep H0-00` | Vitest + jsdom harness, chrome mock, fake Vinted, fixtures, pytest + Postgres |
+| H0-01 | ✅ done | see `git log --grep H0-01` | `lib/guard.js`, `lib/presence.js`, popup kill switch + breaker banner, static write test |
 
 ## How to run the tests
 - `scripts/test.sh` runs both suites.
@@ -17,6 +18,13 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 ## Deviations from tickets
 - H0-00: the fake Vinted lives in `test/fake-vinted.js` with a route table (`*` = one path segment). `createStandardFakeVinted()` pre-wires every read fixture, and `test/setup.js` installs a fresh chrome mock + fake Vinted before every test.
 - H0-00: added `me.json` and `bundle-discounts.json` fixtures (needed by H0-02/H0-03/H1-06).
+- H0-01: **kill switch semantics:** `killSwitch: true` (sync storage) means *engaged*, i.e. everything stops (reads too). Default off. The old `enabled` toggle still exists as Haggle's on/off.
+- H0-01: **breaker auto-closes after 24 h** (the ticket's acceptance criteria) as well as being user-resettable from the popup. The README ground rule says "only the user can reset it"; the ticket text won. Change `BREAKER_DURATION_MS` handling if you want manual-only.
+- H0-01: **read budget** is two sliding windows, 30 per 10 min and 5 per 10 s (the "burst ≤ 5"). The burst limit waits ≤ 12 s; the 10-min limit throws `GuardBlockedError("read_budget")` with `retryAfterMs`.
+- H0-01: **`dry_run` beats approval.** `guard.run(action, {approved:true})` skips only the `approve` step; in `dry_run` it still only logs. This keeps "nothing leaves in dry-run" absolute.
+- H0-01: **migration:** a legacy `mode` of `auto`, `threshold` or `manual` maps to `approve` for `message.unsolicited` (the ticket said only `auto`; `manual`/`threshold` users were already reviewing each message, so `approve` is the faithful equivalent). Everything else is `dry_run`.
+- H0-01: execute failures return a fifth status, `failed` (with `error.kind`); budgets count the attempt.
+- H0-01: the legacy service worker now sends **only** through the guard, never creates conversations at poll time (B4), and doesn't send when the re-check fails (B8). This is a stop-gap until H0-05 replaces the pipeline. `lib/vinted-api.js` is allow-listed in the static test until H0-04 deletes it.
 
 ## New findings
 _(none yet)_

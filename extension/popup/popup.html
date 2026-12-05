@@ -27,6 +27,23 @@
     </label>
   </header>
 
+  <section class="kill-section" id="kill-section">
+    <div class="kill-text">
+      <span class="kill-title">Kill switch</span>
+      <span class="kill-desc" id="kill-desc">Off: Haggle can act within its limits.</span>
+    </div>
+    <label class="toggle toggle-danger">
+      <input type="checkbox" id="kill-toggle" />
+      <span class="toggle-track"><span class="toggle-thumb"></span></span>
+    </label>
+  </section>
+
+  <div id="breaker-banner" class="breaker-banner hidden" role="alert">
+    <div class="breaker-title">Automation paused</div>
+    <div class="breaker-detail" id="breaker-detail"></div>
+    <button type="button" class="breaker-reset" id="breaker-reset">Reset (I checked my account)</button>
+  </div>
+
   <div id="pending-banner" class="pending-banner hidden">
     <span class="pending-dot"></span>
     <span id="pending-banner-text" class="pending-text"></span>

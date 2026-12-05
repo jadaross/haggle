@@ -46,6 +46,7 @@ import {
 } from "../lib/vinted-api.js";
 import { alarmDelayMinutes, checkRateLimit } from "../lib/rate-limiter.js";
 import { postFavouriteEvent, confirmSent, RenderError } from "../lib/render-client.js";
+import { guard } from "../lib/guard.js";
 
 const POLL_ALARM = "haggle-poll";
 const POLL_INTERVAL_MINUTES = 10;
@@ -104,6 +105,12 @@ async function handlePollAlarm() {
 
   const settings = await getSettings();
   if (!settings.enabled || !settings.api_key) return;
+
+  const paused = await guard.automationPaused();
+  if (paused) {
+    console.warn("[Haggle] Poll skipped:", paused);
+    return;
+  }
 
   const session = await getSession();
   if (!session.valid) {
@@ -207,23 +214,10 @@ async function processNewFavourite(notif, settings, session, index) {
     itemPrice,
   });
 
-  // Pre-flight conversation: get conversation id + history so we can detect
-  // prior messages and skip if the seller has already replied.
-  let preConversationId = null;
-  let priorMessages = [];
-  try {
-    const conv = await startConversation(session.token, itemId, buyerId);
-    preConversationId = String(conv.id);
-    const raw = await getConversationMessages(session.token, preConversationId);
-    priorMessages = (raw || []).map((m) => ({
-      role: String(m.user_id) === String(buyerId) ? "buyer" : "seller",
-      text: (m.body || m.entity?.body || "").trim(),
-      sent_at: m.created_at || null,
-    })).filter((m) => m.text);
-    priorMessages.sort((a, b) => (a.sent_at || "").localeCompare(b.sent_at || ""));
-  } catch (err) {
-    console.warn("[Haggle] Pre-flight conversation lookup failed:", err.message);
-  }
+  // B4: never create a conversation at poll time (that is a Vinted write).
+  // H0-04 adds a read-only findConversation(); until then there's no history here.
+  const preConversationId = null;
+  const priorMessages = [];
 
   const isFollowup = priorMessages.length > 0;
   const lastRole = priorMessages[priorMessages.length - 1]?.role;
@@ -376,62 +370,31 @@ async function handleSendAlarm(notifId) {
     return;
   }
 
-  // Re-check the conversation right before sending. The buyer or seller may
-  // have messaged via Vinted's own UI between generation and now.
+  // Re-check the conversation right before sending (read-only). If the re-check
+  // fails we do NOT send (B8); the lead is retried on the next alarm.
   let conversationId = item.vintedConversationId || null;
-  try {
-    if (!conversationId) {
-      const conv = await startConversation(session.token, item.itemId, item.buyerId);
-      conversationId = String(conv.id);
-    }
-    const raw = await getConversationMessages(session.token, conversationId);
-    const lastRole = lastMessageRole(raw, item.buyerId);
-    if (lastRole === "seller") {
-      console.log(`[Haggle] Send re-check: seller already messaged — skip ${notifId}`);
-      await markSkipped(notifId, "seller_spoke_last");
-      await updateLikeEventStatus(notifId, "skipped", "you already messaged");
-      await removePendingItem(notifId);
-      await broadcastToVintedTabs();
+  if (conversationId) {
+    try {
+      const raw = await getConversationMessages(session.token, conversationId);
+      const lastRole = lastMessageRole(raw, item.buyerId);
+      if (lastRole) {
+        const reason = lastRole === "seller" ? "you already messaged" : "buyer replied first";
+        await markSkipped(notifId, lastRole === "seller" ? "seller_spoke_last" : "buyer_replied");
+        await updateLikeEventStatus(notifId, "skipped", reason);
+        await removePendingItem(notifId);
+        await broadcastToVintedTabs();
+        return;
+      }
+    } catch (err) {
+      console.warn("[Haggle] Send re-check failed; not sending, retrying later:", err.message);
+      chrome.alarms.create(`${SEND_ALARM_PREFIX}${notifId}`, { delayInMinutes: 15 });
       return;
     }
-    if (lastRole === "buyer") {
-      // The buyer messaged after we generated — our pre-canned opener is now stale
-      console.log(`[Haggle] Send re-check: buyer replied — skip ${notifId}`);
-      await markSkipped(notifId, "buyer_replied");
-      await updateLikeEventStatus(notifId, "skipped", "buyer replied first");
-      await removePendingItem(notifId);
-      await broadcastToVintedTabs();
-      return;
-    }
-  } catch (err) {
-    console.warn("[Haggle] Send re-check failed; proceeding anyway:", err.message);
   }
 
-  try {
-    await sendMessage(session.token, conversationId, item.proposedMessage);
-  } catch (err) {
-    console.error("[Haggle] Failed to send Vinted message:", err.message);
-    await markFailed(notifId, "vinted_send_error");
-    await updateLikeEventStatus(notifId, "skipped", "vinted send error");
-    await removePendingItem(notifId);
-    await broadcastToVintedTabs();
-    return;
-  }
-
-  await incrementDailyCount();
-  await setLastSendTs();
-  await markSent(notifId, item.eventId);
-  await updateLikeEventStatus(notifId, "sent", item.reasoning);
-  await removePendingItem(notifId);
-
-  if (item.eventId && settings.api_key) {
-    confirmSent({
-      apiKey: settings.api_key,
-      eventId: item.eventId,
-      vintedConversationId: conversationId,
-    }).catch(() => {});
-  }
-
+  const outcome = await guardedSend(item, item.proposedMessage);
+  if (outcome.done === false) return;
+  conversationId = outcome.conversationId;
   console.log(`[Haggle] Auto-sent message for item ${item.itemId} to buyer ${item.buyerId}.`);
   await broadcastToVintedTabs();
 }
@@ -460,46 +423,84 @@ async function handleApprovePending(id, messageText) {
   const item = queue.find((i) => i.id === id);
   if (!item) return { ok: false, error: "not_found" };
 
-  const settings = await getSettings();
   const session = await getSession();
   if (!session.valid) return { ok: false, error: "session_expired" };
-
-  const limitCheck = await checkRateLimit(settings.daily_limit);
-  if (!limitCheck.allowed) return { ok: false, error: limitCheck.reason };
 
   // Clear the auto-mode alarm if there is one — user is taking over timing.
   if (item.alarmName) {
     chrome.alarms.clear(item.alarmName).catch(() => {});
   }
 
-  let conversationId = item.vintedConversationId;
-  try {
-    if (!conversationId) {
-      const conversation = await startConversation(session.token, item.itemId, item.buyerId);
-      conversationId = String(conversation.id);
+  const outcome = await guardedSend(item, messageText || item.proposedMessage, { approved: true });
+  return outcome.ok ? { ok: true } : { ok: false, error: outcome.error };
+}
+
+/**
+ * Every opener goes out through the guard (H0-01). Returns
+ * { ok, done, conversationId?, error? }; `done: false` means "leave it queued".
+ * H0-05 replaces this with the lead pipeline.
+ */
+async function guardedSend(item, text, { approved = false } = {}) {
+  const notifId = item.id;
+  const session = await getSession();
+  let conversationId = item.vintedConversationId || null;
+  const result = await guard.run(
+    {
+      type: conversationId ? "message.unsolicited" : "conversation.open+message",
+      key: `opener:${item.itemId}:${item.buyerId}`,
+      summary: `Opener to ${item.buyerHandle || item.buyerId} about ${item.itemTitle}`,
+      payload: { itemId: item.itemId, buyerId: item.buyerId, text },
+      source: { kind: "legacy_pending", id: notifId },
+      execute: async () => {
+        if (!conversationId) {
+          const conv = await startConversation(session.token, item.itemId, item.buyerId);
+          conversationId = String(conv.id);
+        }
+        return sendMessage(session.token, conversationId, text);
+      },
+    },
+    { approved },
+  );
+
+  if (result.status === "executed") {
+    await removePendingItem(notifId);
+    await updateLikeEventStatus(notifId, "sent", item.reasoning);
+    await incrementDailyCount();
+    await setLastSendTs();
+    await markSent(notifId, item.eventId);
+    const settings = await getSettings();
+    if (item.eventId && settings.api_key) {
+      confirmSent({ apiKey: settings.api_key, eventId: item.eventId, vintedConversationId: conversationId }).catch(() => {});
     }
-    await sendMessage(session.token, conversationId, messageText || item.proposedMessage);
-  } catch (err) {
-    console.error("[Haggle] Failed to send approved message:", err.message);
-    return { ok: false, error: err.message };
+    await broadcastToVintedTabs();
+    return { ok: true, done: true, conversationId };
   }
-
-  await removePendingItem(id);
-  await updateLikeEventStatus(id, "sent", item.reasoning);
-  await incrementDailyCount();
-  await setLastSendTs();
-  await markSent(id, item.eventId);
-
-  if (item.eventId && settings.api_key) {
-    confirmSent({
-      apiKey: settings.api_key,
-      eventId: item.eventId,
-      vintedConversationId: conversationId,
-    }).catch(() => {});
+  if (result.status === "dry_run") {
+    await removePendingItem(notifId);
+    await updateLikeEventStatus(notifId, "dry_run", `would have sent: ${text}`);
+    await broadcastToVintedTabs();
+    return { ok: true, done: true };
   }
-
+  if (result.status === "queued_for_approval") {
+    await removePendingItem(notifId);
+    await addToPendingQueue({ ...item, mode: "review", proposedMessage: text });
+    await updateLikeEventStatus(notifId, "pending", item.reasoning);
+    await broadcastToVintedTabs();
+    return { ok: false, done: false, error: "queued_for_approval" };
+  }
+  if (result.status === "blocked" && result.retryAfterMs != null && !approved) {
+    const delayInMinutes = Math.ceil(result.retryAfterMs / 60_000) + 1 + Math.floor(Math.random() * 10);
+    chrome.alarms.create(`${SEND_ALARM_PREFIX}${notifId}`, { delayInMinutes });
+    return { ok: false, done: false, error: `blocked:${result.reason}` };
+  }
+  if (result.status === "blocked" && approved) {
+    return { ok: false, done: false, error: `blocked:${result.reason}` };
+  }
+  await removePendingItem(notifId);
+  await markFailed(notifId, result.reason || result.status);
+  await updateLikeEventStatus(notifId, "skipped", `${result.status}: ${result.reason || ""}`);
   await broadcastToVintedTabs();
-  return { ok: true };
+  return { ok: false, done: true, error: result.reason || result.status };
 }
 
 async function handleSkipPending(id) {
@@ -572,6 +573,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || typeof message !== "object") return false;
 
   switch (message.type) {
+    case "presence.heartbeat":
+      guard.recordPresence().finally(() => sendResponse({ ok: true }));
+      return true;
+
+    case "guard.status":
+      guard.getStatus().then(sendResponse).catch((e) => sendResponse({ ok: false, error: e.message }));
+      return true;
+
     case "poll_now":
       handlePollAlarm()
         .then(() => sendResponse({ ok: true }))
@@ -721,6 +730,13 @@ async function getSeenEventsForDebug() {
 //   await debugClear()        — wipes likes log, pending queue, seen-events,
 //                                daily count. Settings are preserved.
 self.debugForceQueue = () => handleDebugForceSend(true);
+// Simulate Vinted pushing back (e.g. a 403): trips the global breaker and notifies.
+self.debugTripBreaker = async (reason = "debug") => {
+  await guard.tripBreaker(reason);
+  await broadcastToVintedTabs();
+  return guard.getStatus();
+};
+self.guard = guard;
 self.debugForceSend = () => handleDebugForceSend(false);
 self.debugClear = async () => {
   await chrome.storage.local.remove([

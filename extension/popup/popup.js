@@ -5,6 +5,7 @@ import {
   getPendingQueue,
   getLikesLog,
 } from "../lib/storage.js";
+import { guard } from "../lib/guard.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -40,6 +41,8 @@ async function init() {
 
   // Toggle
   $("enabled-toggle").checked = settings.enabled;
+
+  await renderSafety();
 
   // Mode selector
   currentMode = settings.mode || "auto";
@@ -144,6 +147,40 @@ $("pending-link").addEventListener("click", async (e) => {
     chrome.tabs.create({ url: "https://www.vinted.co.uk/" });
   }
   window.close();
+});
+
+// ── Kill switch + breaker (H0-01) ────────────────────────────────────────────
+
+export async function renderSafety() {
+  const status = await guard.getStatus();
+  $("kill-toggle").checked = status.killSwitch;
+  $("kill-section").classList.toggle("engaged", status.killSwitch);
+  $("kill-desc").textContent = status.killSwitch
+    ? "On: Haggle is stopped. Nothing is read or sent."
+    : "Off: Haggle can act within its limits.";
+  const b = status.breaker;
+  const banner = $("breaker-banner");
+  if (b.open) {
+    const until = new Date(b.until).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    $("breaker-detail").textContent =
+      `Vinted pushed back (${b.reason}) at ${new Date(b.trippedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. ` +
+      `Haggle stays paused until ${until}. Check your Vinted account for warnings before resetting.`;
+    banner.classList.remove("hidden");
+  } else {
+    banner.classList.add("hidden");
+  }
+}
+
+$("kill-toggle").addEventListener("change", async (e) => {
+  await guard.setKillSwitch(e.target.checked);
+  await renderSafety();
+  notifyBackground();
+});
+
+$("breaker-reset").addEventListener("click", async () => {
+  await guard.resetBreaker();
+  await renderSafety();
+  notifyBackground();
 });
 
 init().catch((e) => console.error("[Haggle popup] init failed:", e));

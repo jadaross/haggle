@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Haggle — Vinted Sales Agent",
+  "name": "Haggle \u2014 Vinted Sales Agent",
   "version": "0.1.0",
   "description": "AI-powered messages to buyers who favourite your Vinted listings.",
   "permissions": [
@@ -33,14 +33,23 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://www.vinted.co.uk/*"],
-      "js": ["content-script/main-world-trap.js"],
+      "matches": [
+        "https://www.vinted.co.uk/*"
+      ],
+      "js": [
+        "content-script/main-world-trap.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
-      "matches": ["https://www.vinted.co.uk/*"],
-      "js": ["content-script/sidebar.js"],
+      "matches": [
+        "https://www.vinted.co.uk/*"
+      ],
+      "js": [
+        "lib/presence.js",
+        "content-script/sidebar.js"
+      ],
       "run_at": "document_idle"
     }
   ]

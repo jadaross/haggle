@@ -352,3 +352,26 @@ input[type="range"] {
   text-transform: uppercase;
   letter-spacing: 0.07em;
 }
+
+/* ── Kill switch + circuit breaker (H0-01) ─────────────────────────────── */
+.kill-section {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0 16px 10px; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--surface);
+}
+.kill-section.engaged { border-color: rgba(153, 27, 27, 0.35); background: rgba(153, 27, 27, 0.06); }
+.kill-text { display: flex; flex-direction: column; gap: 2px; }
+.kill-title { font-weight: 600; font-size: 13px; color: var(--text); }
+.kill-desc { font-size: 11px; color: var(--text); opacity: 0.7; }
+.toggle-danger input:checked ~ .toggle-track { background: var(--red); }
+.breaker-banner {
+  margin: 0 16px 10px; padding: 10px 12px; border-radius: 10px;
+  background: rgba(153, 27, 27, 0.08); border: 1px solid rgba(153, 27, 27, 0.3); color: var(--red);
+}
+.breaker-banner.hidden { display: none; }
+.breaker-title { font-weight: 600; font-size: 13px; }
+.breaker-detail { font-size: 11px; margin: 4px 0 8px; line-height: 1.4; }
+.breaker-reset {
+  font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 6px; cursor: pointer;
+  border: 1px solid rgba(153, 27, 27, 0.4); background: #fff; color: var(--red);
+}

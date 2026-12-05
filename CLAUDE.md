@@ -56,6 +56,8 @@ Vinted tab (browser)
 
 ### Key design decisions
 
+**Every Vinted write goes through `lib/guard.js` (H0-01).** Feature code wraps a write in an action and calls `guard.run({type, key, summary, payload, execute})`; the guard checks, in order: kill switch → circuit breaker → per-type mode (`off | dry_run | approve | auto`, default `dry_run`) → idempotency key → quiet hours (23:00–08:00) → presence (user touched a Vinted tab in the last 12 h) → budgets, then executes and audits. A 403, 429, DataDome challenge or core error code 10/102 trips the breaker for 24 h (reads too). Reads go through `guard.read()` (30 per 10 min, burst 5 per 10 s). `test/no-unguarded-writes.test.js` fails the build if a write bypasses the guard. A user approval skips only the `approve` step; `dry_run` still only logs.
+
 **Extension Vinted calls use `chrome.scripting.executeScript`** — all Vinted API calls are injected into an open `vinted.co.uk` tab so session cookies are sent automatically. No Bearer token handling is needed. An open Vinted tab is required at poll and send time.
 
 **CSRF capture via main-world fetch trap** — Vinted signs every `/api/v2/*` request with `x-csrf-token` + `x-anon-id` headers. The CSRF token lives in JS memory the isolated-world content script can't reach, so `content-script/main-world-trap.js` runs in the page's MAIN world at `document_start`, wraps `window.fetch` and `XMLHttpRequest`, sniffs the CSRF off outgoing headers, and stashes it on `document.documentElement.dataset.haggleCsrf`. Every injected API helper in `lib/vinted-api.js` reads from that DOM attribute + the `anon_id` cookie before fetching.
