@@ -1,0 +1,30 @@
+{
+  "code": 0,
+  "transaction": {
+    "id": 6100001,
+    "status": 1,
+    "status_title": "",
+    "item_id": 9000001,
+    "item_title": "Linen Shirt",
+    "items_count": 1,
+    "buyer_id": 7000001,
+    "seller_id": 5000001,
+    "user_side": "seller",
+    "user_msg_thread_id": 3300001,
+    "available_actions": [
+      "make_offer"
+    ],
+    "offer_id": null,
+    "offer": {
+      "id": 1,
+      "price": "12.0",
+      "currency": "GBP",
+      "transaction_id": 6100001,
+      "is_system": true,
+      "created_at": "2026-12-01T10:00:00Z",
+      "buyer_id": 7000001,
+      "seller_id": 5000001,
+      "user_msg_thread_id": 3300001
+    }
+  }
+}

@@ -265,9 +265,9 @@ async function notify(title, message) {
 export function shouldTripBreaker(err) {
   if (!err) return null;
   const kind = err.kind;
+  if (kind === "challenge" || err.ddChallenge) return "datadome_challenge";
   if (kind === "forbidden" || err.status === 403) return "forbidden_403";
   if (kind === "rate_limited" || err.status === 429) return "rate_limited_429";
-  if (kind === "challenge" || err.ddChallenge) return "datadome_challenge";
   if (err.code != null && BREAKER_CODES.has(Number(err.code))) return `vinted_code_${err.code}`;
   return null;
 }

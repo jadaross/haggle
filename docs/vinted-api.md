@@ -128,6 +128,8 @@ Params: `next_cursor`, `next_cursor_temp` (both from the previous page's `pagina
   pagination:{has_next,has_prev,next_cursor}, pagination_temp:{…} }
 ```
 
+**Verified 5 Dec 2026 (H0-02, read-only):** `last_message` in the inbox is **not** the full message. It is `{id, conversation_id, created_at, message_type: "legacy_last_message", sender_id, data:{content, is_message_content_hidden, is_thread_event}}`, where `content` is display text (e.g. an offer shows as text). `sender_id` is a **string**. `data.inventory_items[]` is `{id, title, photos}`. `opposite_users[].data` is `{id, login_name, photo, last_logged_in_at, is_on_holiday, is_hated}`. Sold threads carry `statuses:[{type:"status_sold"}]`. A top-level `is_served_from_search` flag also appears. Default page size was 20.
+
 ### 4.2 `GET /messaging/main/conversations/{uuid}` ✅
 ```
 { id, conversation_type, core_id_deprecated, created_at, allow_reply, is_deletable, is_seen,
@@ -143,6 +145,21 @@ Params: `next_cursor`, `next_cursor_temp` (both from the previous page's `pagina
   pagination:{has_next, has_prev} }
 ```
 `data.transaction_id` → offers (§7). For Haggle's "did the seller speak last" check, compare `messages[-1].sender_id` with the buyer id.
+
+**Verified 5 Dec 2026 (H0-02, read-only, 6 threads):**
+- Messages are oldest first. `id` and `sender_id` are **strings**, `entity.user_id` is a **number**, and they agree. `data.created_at_ts` is an ISO string.
+- `data.transaction_id` is a **string**. Threads for completed orders have `data: {escrow_order_id, order_id}` instead, with no transaction.
+- `message_type` / `data.entity_type` pairs seen:
+
+| `message_type` | `entity_type` | `entity` keys | Meaning |
+|---|---|---|---|
+| `legacy_reply` | `message` | `body, id, is_hidden, photos, safety_flag, sent_via_mobile, user_id` | text (photos-only has empty `body`) |
+| `legacy_offer` | `offer_message` | `price{amount,currency_code}, original_price, currency, current, price_fixed, price_label, original_price_label, user_id` | seller offer (`current` = the live one) |
+| `legacy_offer_request` | `offer_request_message` | `offer_request_id, transaction_id, price{amount,currency_code}, original_price, status, status_title, current, price_fixed, title, body, user_id` | **buyer offer**. `status` is numeric: `20` Accepted, `30` Declined (pending assumed `10`, not yet seen) |
+| `legacy_status` | `status_message` | `title, template, interpolation_values` | system event (`data.event_type` e.g. `success`) |
+| `legacy_action` | `action_message` | `actions, title, subtitle, template, …` | system prompt (e.g. shipping label) |
+
+`pagination` was `{has_next:false, has_prev:false}` on every thread seen; message paging params are still unknown.
 
 ### 4.3 `POST /messaging/main/inquiries` 📦: open a conversation
 `{ "item_ids": [<itemId>], "receiver_id": <buyerId> }` → `{ conversation_id, transaction_id }`
@@ -181,7 +198,7 @@ Params from source: `page` (1-based), `per_page`, `order` (omit = relevance), `c
            can_edit, can_push_up, promoted, push_up, service_fee, total_item_price, item_box, … }],
   pagination:{current_page, total_pages, total_entries, per_page} }
 ```
-One call with `per_page=96` covered all 35 items. **Not included: `description`, category, colour.** Works for other users' wardrobes too (it's the profile closet).
+One call with `per_page=96` covered all 35 items. **Re-verified 5 Dec 2026 (H0-02):** `price.amount` is a string, `brand` and `size` are plain strings, `status` is the condition text ("New with tags", "Very good", "Good", "Satisfactory", …), and photos carry `url` and `full_size_url`. Pagination includes `time`. **Not included: `description`, category, colour.** Works for other users' wardrobes too (it's the profile closet).
 
 ### 5.2 JSON-LD in the item HTML ✅ (any item, includes description)
 ```js
@@ -190,7 +207,7 @@ const ld = [...html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*
   .map((m) => JSON.parse(m[1])).find((j) => j["@type"] === "Product");
 // ld: { name, description, image, brand, offers{price, priceCurrency, …}, category, color }
 ```
-The page is ~1.6 MB. Fetch it only when a description is actually needed. `fetch('/items/{id}', {headers:{RSC:'1'}})` returns the raw RSC flight stream (`text/x-component`, ~1.4 MB, includes `"description"`), but there's no size win.
+**Re-verified 5 Dec 2026:** `image` is a single string (not an array), `brand` is `{@type, name}`, `offers` is `{@type, url, priceCurrency, price (number), availability, itemCondition}`, and `category` and `color` are strings. The page is ~1.6 MB. Fetch it only when a description is actually needed. `fetch('/items/{id}', {headers:{RSC:'1'}})` returns the raw RSC flight stream (`text/x-component`, ~1.4 MB, includes `"description"`), but there's no size win.
 
 ### 5.3 Seller-side item writes 📦 (from the edit page bundle)
 | Method | Path | Body |
@@ -210,7 +227,7 @@ The page is ~1.6 MB. Fetch it only when a description is actually needed. `fetch
 |---|---|---|---|
 | ✅ | `GET` | `/users/current` | `{user}`, your own id etc. |
 | ✅ | `GET` | `/users/{id}` | ~70 fields incl. `login, feedback_reputation, feedback_count, positive_feedback_count, item_count, city, last_loged_on_ts` (sic) |
-| ✅ | `GET` | `/user_feedbacks/summary?user_id={id}` | `{user_feedback_summary:{feedback_rating, feedback_count, user_feedback_count, user_feedback_rating, system_feedback_count, system_feedback_rating, feedback_reputation}}` |
+| ✅ | `GET` | `/user_feedbacks/summary?user_id={id}` | `{user_feedback_summary:{feedback_rating, feedback_count, user_feedback_count, user_feedback_rating, system_feedback_count, system_feedback_rating, feedback_reputation}}`. **`user_feedback_summary` is `null`** for buyers with no feedback (verified 5 Dec 2026). |
 | ✅ | `GET` | `/user_feedbacks?user_id=&page=&per_page=20&by=` | feedback list |
 | 📦 | `POST` | `/followed_users/toggle` | follow/unfollow |
 | 📦 | `POST`/`DELETE` | `/users/{me}/user_hates` | `{hated_user_id}`: block / unblock |
@@ -222,7 +239,7 @@ The page is ~1.6 MB. Fetch it only when a description is actually needed. `fetch
 
 | | Method | Path | Body |
 |---|---|---|---|
-| ✅ | `GET` | `/transactions/{tid}` | `{transaction}` |
+| ✅ | `GET` | `/transactions/{tid}` | `{transaction}`: `available_actions, buyer, buyer_id, id, item_id, item_title, items_count, offer{id, price, currency, buyer_id, seller_id, is_system, …}, offer_id, order, seller, seller_id, shipment, status (number), status_title, user_side, user_msg_thread_id, …`. No reservation field (verified 5 Dec 2026). |
 | ✅ | `GET` | `/transactions/{tid}/offers/seller_options` | seller price suggestions and fee thresholds |
 | 📦 | `POST` | `/transactions/{tid}/offers` | `{ "offer": { "price": "4.00", "currency": "GBP" } }`: **seller sends offer** |
 | 📦 | `POST` | `/transactions/{tid}/offer_requests` | `{ "offer_request": { "price", "currency" } }`: buyer side |
@@ -238,7 +255,7 @@ Getting a `tid` for a favouriter: `POST /messaging/main/inquiries` returns `tran
 
 ## 8. Notifications (gateway) ✅
 
-`GET /inbox-notifications/v1/notifications?page=&per_page=` → `{code, notifications:[{id, entry_type, subject_id, user_id, body, link, photo, photo_type, small_photo_url, is_read, updated_at}], pagination}`. Favourites are `entry_type 20`. `link` is `vintedfr://messaging?item_id=…&user_id=…`, unchanged. `GET …/notifications/unread_count` → `{count}`.
+`GET /inbox-notifications/v1/notifications?page=&per_page=` → `{code, notifications:[{id, entry_type, subject_id, user_id, body, link, photo, photo_type, small_photo_url, is_read, updated_at}], pagination}`. Favourites are `entry_type 20`. See the quirks below for the `link` format. Re-verified 5 Dec 2026 (H0-02): with `per_page=50` all 13 current favourites came back on page 1 (`total_pages: 1`), every link used the new `/items/{id}/want_it/new?offering_id=` format, `subject_id` matched the link's item id, and `user_id` was always the seller. `GET …/notifications/unread_count` → `{count}`.
 
 No "who favourited this item" or "offer all favouriters" endpoint exists in any analysed bundle (122 chunks searched; `/member/items/favourite_list` is *your own* favourites). Notifications are the only source of favouriter identities. The wardrobe's `favourite_count` gives the total per item (counts only).
 
@@ -253,10 +270,10 @@ No "who favourited this item" or "offer all favouriters" endpoint exists in any 
 
 | | Method | Path | Notes |
 |---|---|---|---|
-| ✅ | `GET` | `gw /escrow-orders/api/v2/current-user/escrow-orders?page=&per_page=&type=sold\|purchased&status=` | `{my_orders:[{conversation_id, date, escrow_order_id, escrow_order_uuid, kind, photo_url, price, status, title, transaction_id, transaction_user_status}], pagination, order_details_enabled}`. `status` is human-readable text, e.g. "Shipping label sent to seller." The `/my_orders?order_type=sold` page is server-rendered; this is its pagination call. |
+| ✅ | `GET` | `gw /escrow-orders/api/v2/current-user/escrow-orders?page=&per_page=&type=sold\|purchased&status=` | `{my_orders:[{conversation_id, date, escrow_order_id, escrow_order_uuid, kind, photo_url, price{amount,currency_code}, status, title, transaction_id (number), transaction_user_status}], pagination, order_details_enabled}`. `status` is human-readable text, e.g. "Shipping label sent to seller." The `/my_orders?order_type=sold` page is server-rendered; this is its pagination call. |
 | ✅ | `GET` | `gw /vas/bumps/bumpable_items?page=&per_page=` | `{items:[{id, item_box, photo, price}], page_info:{has_more}}` |
 | ✅ | `GET` | `gw /vas/promoted_closets/pricing` | `{promoted_closet_pricing}` |
-| ✅ | `GET` | `core /transactions/{tid}/offers/seller_options` | `{seller_offer_options:{min_price, max_price, fees_reduction_threshold}}`: the allowed range for a seller offer |
+| ✅ | `GET` | `core /transactions/{tid}/offers/seller_options` | `{code, seller_offer_options:{min_price{amount,currency_code}, max_price{amount,currency_code}, fees_reduction_threshold (null)}}`: the allowed range for a seller offer (verified 5 Dec 2026) |
 
 ## 9. Other endpoints seen live (not Haggle-critical)
 

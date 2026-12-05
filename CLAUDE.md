@@ -58,9 +58,9 @@ Vinted tab (browser)
 
 **Every Vinted write goes through `lib/guard.js` (H0-01).** Feature code wraps a write in an action and calls `guard.run({type, key, summary, payload, execute})`; the guard checks, in order: kill switch → circuit breaker → per-type mode (`off | dry_run | approve | auto`, default `dry_run`) → idempotency key → quiet hours (23:00–08:00) → presence (user touched a Vinted tab in the last 12 h) → budgets, then executes and audits. A 403, 429, DataDome challenge or core error code 10/102 trips the breaker for 24 h (reads too). Reads go through `guard.read()` (30 per 10 min, burst 5 per 10 s). `test/no-unguarded-writes.test.js` fails the build if a write bypasses the guard. A user approval skips only the `approve` step; `dry_run` still only logs.
 
-**Extension Vinted calls use `chrome.scripting.executeScript`** — all Vinted API calls are injected into an open `vinted.co.uk` tab so session cookies are sent automatically. No Bearer token handling is needed. An open Vinted tab is required at poll and send time.
+**`lib/vinted-client.js` is the only way to call Vinted (H0-02).** It runs one generic, self-contained injected function (`injectedRequest`) in the most recently focused, fully loaded `www.vinted.co.uk` tab via `chrome.scripting.executeScript`, so session and DataDome cookies ride along. It never opens or navigates tabs; with no tab it throws `VintedError("no_tab")`. Hosts: `core.vinted.co.uk/api/v2` (legacy Rails), `api.vinted.co.uk/<service>` (gateway, adds `Platform: web` + `X-Next-App: marketplace-web`), `api.edge.vinted.co.uk` and `www.vinted.co.uk/web/api`. On a 401 it calls `POST www…/web/api/auth/refresh` and retries once. Failures throw `VintedError` with `kind` ∈ `auth | forbidden | rate_limited | challenge | not_found | envelope | network | no_tab | bad_request | server`. GETs go through `guard.read`; write wrappers live on `vintedWrites` and may only be called inside `guard.run`. Injected functions can only use their own arguments and browser globals (bug B1), so never write another one: add a typed wrapper to `vinted` instead.
 
-**CSRF capture via main-world fetch trap** — Vinted signs every `/api/v2/*` request with `x-csrf-token` + `x-anon-id` headers. The CSRF token lives in JS memory the isolated-world content script can't reach, so `content-script/main-world-trap.js` runs in the page's MAIN world at `document_start`, wraps `window.fetch` and `XMLHttpRequest`, sniffs the CSRF off outgoing headers, and stashes it on `document.documentElement.dataset.haggleCsrf`. Every injected API helper in `lib/vinted-api.js` reads from that DOM attribute + the `anon_id` cookie before fetching.
+**CSRF: bundle constant, trap as override.** Vinted's client sends `X-CSRF-Token: 75f6c9fa-dc8e-4e52-a000-e09dd4084b3e` (a literal in its bundle; it may rotate on their deploys; `CSRF_FALLBACK` in `vinted-client.js`). `content-script/main-world-trap.js` still runs in the page's MAIN world at `document_start` and copies any CSRF it sees on Vinted's own requests to `data-haggle-csrf`. When present, that value wins.
 
 **`chrome.alarms` instead of `setInterval`** — MV3 service workers are killed after ~30s of inactivity. Alarms survive worker termination and are the only reliable timer in MV3.
 
@@ -70,17 +70,16 @@ Vinted tab (browser)
 
 **Prompt versioning** — every `SentMessage` row records `prompt_version` (set in `app/prompts/v1_opening.py` as `VERSION = "v1_opening"`). When changing the prompt, bump the version string so historical rows stay attributed correctly.
 
-### Vinted endpoint quirks (verified April 2026)
+### Vinted endpoint quirks (verified Dec 2026)
 
-Things that look wrong on first read but are intentional. Don't "fix" these without checking the HAR / re-running the extension end-to-end:
+Full reference: `docs/vinted-api.md` (✅ = verified live, 📦 = bundle-only). Things that look wrong but are intentional:
 
-- **Notifications live on a different host:** `https://api.vinted.co.uk/inbox-notifications/v1/notifications` is the working endpoint. `www.vinted.co.uk/api/v2/notifications` returns 404 in UK. `lib/vinted-api.js:fetchNotifications` tries multiple candidates and uses whichever returns 200.
-- **Notification link format changed (Dec 2026):** favourites now link to `/items/{itemId}/want_it/new?offering_id={buyerId}`. `offering_id` is the favouriter, `subject_id` is the item, and the notification's `user_id` is *you*. The older `vintedfr://messaging?item_id=X&user_id=Y&portal=fr` format may still appear. `service-worker.js:parseFavouriteLink` handles both: it reads `item_id`/`user_id`, falls back to `offering_id` and the `/items/{id}` path.
-- **Notifications are filtered after pagination and kept ~7 days.** `total_entries` counts entries the API won't return, so pages are uneven (e.g. 3/5/4 favourites at `per_page=20`). Page until an empty page. There is no endpoint listing everyone who favourited an item; see `docs/vinted-api.md` §8.
-- **Favourite notifications are `entry_type === 20`.** Type 50 = price drop on a favourited item; 290 = leave-feedback nudge. Filter in `deduplicator.js:isItemLikeNotif`.
-- **No public item-fetch API.** `/api/v2/items/{id}` returns 404, `/details` returns 403 for items the seller themselves owns, `/info` returns 404. There is no working API to fetch your own item's details from your own session. `lib/vinted-api.js:fetchItem` falls through to an HTML scrape, then to a stub built from the notification body's title hint via `service-worker.js:extractTitleHint`.
-- **Vinted runs Next.js App Router with RSC.** Item HTML pages no longer ship `<script id="__NEXT_DATA__">`; data streams via `<script>self.__next_f.push([1, "..."])</script>` chunks instead. `fetchItem` parses both shapes (`extractItemFromRSC` walks the chunks looking for an item-shaped node).
-- **`api.vinted.co.uk` is CORS-blocked from `www.vinted.co.uk` origin** for most endpoints — except those that explicitly emit ACAO headers (notifications/inbox-notifications). Don't add cross-host fallbacks for items or users.
+- **Notifications live on the gateway:** `api.vinted.co.uk/inbox-notifications/v1/notifications` is the only notifications endpoint the client calls. `www…/api/v2/notifications` 404s; never probe alternatives.
+- **Notifications are filtered after pagination and kept ~7 days.** `total_entries` counts entries the API won't return, so pages are uneven. `vinted.allNotifications()` uses `per_page=50` and pages until an empty page (or `total_pages`, hard stop 10). There's no endpoint listing everyone who favourited an item.
+- **Favourite link format:** `/items/{itemId}/want_it/new?offering_id={buyerId}`. `offering_id` is the favouriter, `subject_id` is the item, and the notification's `user_id` is *you*. The legacy `vintedfr://messaging?item_id=X&user_id=Y` format is still parsed. Favourites are `entry_type === 20` (50 = price drop on a favourited item, 290 = feedback nudge). Parse with `vinted-client.js:parseFavourite`.
+- **Your own items come from the wardrobe, descriptions from JSON-LD.** `GET core…/wardrobe/{myUserId}/items?per_page=96` returns price (`{amount: "12.0", currency_code}`), brand, size, condition (`status`), photos, `favourite_count`, `view_count` and the reserved/hidden/closed flags. The description, category and colour come from the schema.org `Product` JSON-LD block in `/items/{id}` HTML (~1.6 MB; fetch rarely). `/api/v2/items/{id}` and friends don't exist; never call them.
+- **Messaging uses `api.vinted.co.uk/messaging/main/*`.** In the inbox, `last_message` is a summary (`message_type: legacy_last_message`, `data.content`). Full threads come from `conversations/{uuid}`. Ids and `sender_id` are strings; `entity.user_id` is a number. Buyer offers are `legacy_offer_request` messages with an `offer_request_id` and numeric `status`.
+- **`api.vinted.co.uk` is CORS-blocked from `www.vinted.co.uk`** except for services that send ACAO headers (notifications, messaging, escrow-orders). `api.vinted.co.uk/api/v2/*` doesn't exist. Don't add cross-host fallbacks.
 
 ### Service worker debug helpers
 
@@ -89,6 +88,9 @@ When working on the extension, these are exposed on `self` in the SW console (ch
 - `await debugForceQueue()` — fetch the first favourite notification, bypass dedup, force the result into the pending-review queue regardless of mode. The fastest way to verify the full pipeline (notifs → item/user fetch → backend → queue → sidebar render).
 - `await debugForceSend()` — same but respects mode (auto-sends in auto mode).
 - `await debugClear()` — wipe `likes_log`, `pending_queue`, `seen_events`, daily counter. Settings (toggle / API key / mode / floor) survive. Used to reset state between test runs.
+- `await debugVinted("me")`, `await debugVinted("notifications")`, `await debugVinted("allNotifications")`, … — any read-only `vinted.*` call from `lib/vinted-client.js`.
+- `await debugTripBreaker("test")` — trip the global circuit breaker (as if Vinted returned a 403) to check the notification, the popup banner and the reset.
+- `self.guard` — the guard itself, e.g. `await guard.getStatus()`.
 
 `chrome.runtime.sendMessage(...)` does NOT work from the SW console — the SW doesn't receive its own outbound messages. Always call the `self.debug*` helpers directly.
 

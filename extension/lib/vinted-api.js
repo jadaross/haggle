@@ -10,6 +10,11 @@
  * extension calls. We scrape the page's __NEXT_DATA__ JSON instead.
  */
 
+import { vinted } from "./vinted-client.js";
+
+// @deprecated — everything in this file is replaced by lib/vinted-client.js.
+// fetchItem/fetchUser are removed by H0-03; the conversation functions by H0-04.
+
 async function executeInVintedTab(func, args = []) {
   const tabs = await chrome.tabs.query({ url: "https://www.vinted.co.uk/*" });
   if (tabs.length === 0) {
@@ -32,69 +37,15 @@ async function executeInVintedTab(func, args = []) {
   return result.data;
 }
 
-// ── Page-side helper builders (run in the isolated world inside the Vinted tab) ──
-
-// We can't import across the executeScript boundary, so each injected function
-// inlines the same auth-header builder. The factory below is stringified at
-// build time of each call.
-
-function injectedHeadersBuilder() {
-  // This function is serialised + injected — must be self-contained.
-  const csrf = document.documentElement.getAttribute("data-haggle-csrf") || "";
-  const anonMatch = document.cookie.match(/(?:^|;\s*)anon_id=([^;]+)/);
-  const anonId = anonMatch ? anonMatch[1] : "";
-  const headers = {
-    "accept": "application/json, text/plain, */*",
-    "locale": "en-GB",
-    "x-money-object": "true",
-  };
-  if (csrf) headers["x-csrf-token"] = csrf;
-  if (anonId) headers["x-anon-id"] = anonId;
-  return { headers, csrf, anonId };
-}
-
 // ── Notifications ────────────────────────────────────────────────────────────
 
+/**
+ * @deprecated Use `vinted.allNotifications()` from lib/vinted-client.js.
+ * Now a shim over the new client: only api.vinted.co.uk/inbox-notifications
+ * is called (fixes B6), and every page is walked (fixes B10).
+ */
 export async function fetchNotifications(_token) {
-  return executeInVintedTab(async () => {
-    const csrf = document.documentElement.getAttribute("data-haggle-csrf") || "";
-    const anonMatch = document.cookie.match(/(?:^|;\s*)anon_id=([^;]+)/);
-    const anonId = anonMatch ? anonMatch[1] : "";
-    const headers = {
-      "accept": "application/json, text/plain, */*",
-      "locale": "en-GB",
-      "x-money-object": "true",
-    };
-    if (csrf) headers["x-csrf-token"] = csrf;
-    if (anonId) headers["x-anon-id"] = anonId;
-
-    if (!csrf) {
-      console.warn("[Haggle] CSRF not yet captured — refresh the Vinted page once");
-    }
-
-    // Vinted has multiple notification endpoints. Try them all.
-    const candidates = [
-      "https://www.vinted.co.uk/api/v2/notifications?page=1&per_page=20",
-      "https://api.vinted.co.uk/inbox-notifications/v1/notifications?page=1&per_page=20",
-      "https://www.vinted.co.uk/api/v2/inbox-notifications?page=1&per_page=20",
-      "https://api.vinted.co.uk/inbox-notifications/v1/inbox-notifications?page=1&per_page=20",
-      "https://www.vinted.co.uk/api/v2/inbox?page=1&per_page=20",
-    ];
-    let lastStatus = 0;
-    for (const url of candidates) {
-      try {
-        const res = await fetch(url, { credentials: "include", headers });
-        if (res.ok) {
-          const data = await res.json();
-          const notifs = data.notifications || data.items || data.data || [];
-          console.log("[Haggle] notifications endpoint OK:", url, "→", notifs.length, "items");
-          return { ok: true, data: notifs };
-        }
-        lastStatus = res.status;
-      } catch (_) { /* next */ }
-    }
-    return { ok: false, status: lastStatus || 404, error: "all notification endpoints failed (csrf=" + (csrf ? "yes" : "no") + ")" };
-  }, []);
+  return vinted.allNotifications();
 }
 
 // ── Item details ─────────────────────────────────────────────────────────────
@@ -162,6 +113,7 @@ function extractItemFromRSC(matches, wantedId) {
   return null;
 }
 
+/** @deprecated see lib/vinted-client.js */
 export async function fetchItem(_token, itemId, hintTitle) {
   return executeInVintedTab(async (id, titleHint) => {
     const csrf = document.documentElement.getAttribute("data-haggle-csrf") || "";
@@ -276,6 +228,7 @@ export async function fetchItem(_token, itemId, hintTitle) {
 // Try the JSON API first (faster, structured), fall back to HTML scrape, then
 // to a stub object so the pipeline can still proceed with at least the user id.
 
+/** @deprecated see lib/vinted-client.js */
 export async function fetchUser(_token, userId) {
   return executeInVintedTab(async (id) => {
     const csrf = document.documentElement.getAttribute("data-haggle-csrf") || "";
@@ -347,6 +300,7 @@ export async function fetchUser(_token, userId) {
 
 // ── Conversations ────────────────────────────────────────────────────────────
 
+/** @deprecated see lib/vinted-client.js */
 export async function startConversation(_token, itemId, buyerId) {
   return executeInVintedTab(async (iId, bId) => {
     const csrf = document.documentElement.getAttribute("data-haggle-csrf") || "";
@@ -381,6 +335,7 @@ export async function startConversation(_token, itemId, buyerId) {
   }, [itemId, buyerId]);
 }
 
+/** @deprecated see lib/vinted-client.js */
 export async function conversationHasMessages(_token, conversationId) {
   return executeInVintedTab(async (convId) => {
     const csrf = document.documentElement.getAttribute("data-haggle-csrf") || "";
@@ -405,6 +360,7 @@ export async function conversationHasMessages(_token, conversationId) {
   }, [conversationId]);
 }
 
+/** @deprecated see lib/vinted-client.js */
 export async function getConversationMessages(_token, conversationId) {
   return executeInVintedTab(async (convId) => {
     const csrf = document.documentElement.getAttribute("data-haggle-csrf") || "";
@@ -429,6 +385,7 @@ export async function getConversationMessages(_token, conversationId) {
   }, [conversationId]);
 }
 
+/** @deprecated see lib/vinted-client.js */
 export async function sendMessage(_token, conversationId, messageText) {
   return executeInVintedTab(async (convId, text) => {
     const csrf = document.documentElement.getAttribute("data-haggle-csrf") || "";

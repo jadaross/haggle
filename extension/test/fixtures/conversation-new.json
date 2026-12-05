@@ -1,25 +1,207 @@
 {
-  "id": "aaaaaaaa-0000-4000-8000-000000000001", "conversation_type": "item", "core_id_deprecated": 3300001,
-  "created_at": "2026-12-01T10:00:00Z", "allow_reply": true, "is_deletable": true, "is_seen": false,
-  "is_peeking": false, "peeking_as_side": null, "is_unread_by_current_user": true, "localization": "en",
-  "data": { "id": 3300001, "transaction_id": 6100001, "current_user_side": "seller", "is_seller_business": false,
+  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+  "conversation_type": "item",
+  "core_id_deprecated": 3300001,
+  "created_at": "2026-12-01T10:00:00Z",
+  "allow_reply": true,
+  "is_deletable": true,
+  "is_seen": false,
+  "is_peeking": false,
+  "peeking_as_side": null,
+  "is_unread_by_current_user": true,
+  "localization": "en",
+  "data": {
+    "id": 3300001,
+    "transaction_id": "6100001",
+    "current_user_side": "seller",
+    "is_seller_business": false,
     "can_buyer_add_more_items": true,
-    "items": [ { "inquiry_item_id": 1, "inventory_item_id": 9000001, "is_deleted": false, "title": "Linen Shirt", "photos": [] } ],
-    "inquiry_value": null, "service_fee": null, "total_price": null,
-    "seller_bundle_discounts": { "enabled": false, "discounts": [] }, "show_suggested_messages_for_seller": true },
-  "opposite_users": [ { "type": "member", "data": { "id": 7000001, "login_name": "buyer_alpha", "photo": null,
-    "location_description": "Sampleton", "last_logged_in_at": "2026-12-02T08:59:00Z", "is_on_holiday": false, "is_hated": false } } ],
-  "messages": [
-    { "id": "m-0100", "conversation_id": "aaaaaaaa-0000-4000-8000-000000000001", "created_at": "2026-12-01T10:00:00Z", "sender_id": null,
-      "message_type": "legacy_status_message", "data": { "entity_type": "status_message", "entity": { "title": "Conversation started" }, "created_at_ts": "2026-12-01T10:00:00Z" } },
-    { "id": "m-0101", "conversation_id": "aaaaaaaa-0000-4000-8000-000000000001", "created_at": "2026-12-01T10:05:00Z", "sender_id": 5000001,
-      "message_type": "legacy_reply", "data": { "entity_type": "message", "entity": { "body": "Hi! Still available if you're interested" }, "created_at_ts": "2026-12-01T10:05:00Z" } },
-    { "id": "m-0102", "conversation_id": "aaaaaaaa-0000-4000-8000-000000000001", "created_at": "2026-12-01T10:06:00Z", "sender_id": 5000001,
-      "message_type": "legacy_offer", "data": { "entity_type": "offer_message", "entity": { "price": { "amount": "11.0", "currency_code": "GBP" }, "original_price": { "amount": "12.0", "currency_code": "GBP" }, "status": "pending" }, "created_at_ts": "2026-12-01T10:06:00Z" } },
-    { "id": "m-0103", "conversation_id": "aaaaaaaa-0000-4000-8000-000000000001", "created_at": "2026-12-02T09:00:00Z", "sender_id": 7000001,
-      "message_type": "legacy_reply", "data": { "entity_type": "message", "entity": { "body": "Would you do 10?", "photos": [] }, "created_at_ts": "2026-12-02T09:00:00Z" } },
-    { "id": "m-0104", "conversation_id": "aaaaaaaa-0000-4000-8000-000000000001", "created_at": "2026-12-02T09:01:00Z", "sender_id": 7000001,
-      "message_type": "legacy_reply", "data": { "entity_type": "message", "entity": { "body": "", "photos": [ { "id": 77, "url": "https://images.example.test/msg.jpg" } ] }, "created_at_ts": "2026-12-02T09:01:00Z" } }
+    "items": [
+      {
+        "inquiry_item_id": 1,
+        "inventory_item_id": 9000001,
+        "is_deleted": false,
+        "title": "Linen Shirt",
+        "photos": []
+      }
+    ],
+    "inquiry_value": null,
+    "service_fee": null,
+    "total_price": null,
+    "seller_bundle_discounts": {
+      "enabled": false,
+      "discounts": []
+    },
+    "show_suggested_messages_for_seller": true
+  },
+  "opposite_users": [
+    {
+      "type": "member",
+      "data": {
+        "id": 7000001,
+        "login_name": "buyer_alpha",
+        "photo": null,
+        "location_description": "Sampleton",
+        "last_logged_in_at": "2026-12-02T08:59:00Z",
+        "is_on_holiday": false,
+        "is_hated": false
+      }
+    }
   ],
-  "pagination": { "has_next": false, "has_prev": false }
+  "messages": [
+    {
+      "id": "m-0100",
+      "conversation_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "created_at": "2026-12-01T10:00:00Z",
+      "sender_id": "7000001",
+      "message_type": "legacy_status",
+      "data": {
+        "entity_type": "status_message",
+        "event_type": "success",
+        "event_group": "x",
+        "display_group": "x",
+        "created_time_ago": "4 days ago",
+        "created_at_ts": "2026-12-01T10:00:00Z",
+        "entity": {
+          "title": "Conversation started",
+          "template": "",
+          "interpolation_values": {}
+        }
+      }
+    },
+    {
+      "id": "m-0101",
+      "conversation_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "created_at": "2026-12-01T10:05:00Z",
+      "sender_id": "5000001",
+      "message_type": "legacy_reply",
+      "data": {
+        "entity_type": "message",
+        "created_time_ago": "4 days ago",
+        "created_at_ts": "2026-12-01T10:05:00Z",
+        "entity": {
+          "id": 101,
+          "user_id": 5000001,
+          "body": "Hi! Still available if you're interested",
+          "photos": [],
+          "is_hidden": false,
+          "safety_flag": null,
+          "sent_via_mobile": false
+        }
+      }
+    },
+    {
+      "id": "m-0102",
+      "conversation_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "created_at": "2026-12-01T10:06:00Z",
+      "sender_id": "5000001",
+      "message_type": "legacy_offer",
+      "data": {
+        "entity_type": "offer_message",
+        "id": 102,
+        "created_at_ts": "2026-12-01T10:06:00Z",
+        "entity": {
+          "user_id": 5000001,
+          "price": {
+            "amount": "11.0",
+            "currency_code": "GBP"
+          },
+          "original_price": {
+            "amount": "12.0",
+            "currency_code": "GBP"
+          },
+          "currency": "GBP",
+          "current": false,
+          "price_fixed": false,
+          "price_label": "\u00a311.00",
+          "original_price_label": "\u00a312.00"
+        }
+      }
+    },
+    {
+      "id": "m-0103",
+      "conversation_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "created_at": "2026-12-02T09:00:00Z",
+      "sender_id": "7000001",
+      "message_type": "legacy_reply",
+      "data": {
+        "entity_type": "message",
+        "created_time_ago": "3 days ago",
+        "created_at_ts": "2026-12-02T09:00:00Z",
+        "entity": {
+          "id": 103,
+          "user_id": 7000001,
+          "body": "Would you do 10?",
+          "photos": [],
+          "is_hidden": false,
+          "safety_flag": null,
+          "sent_via_mobile": true
+        }
+      }
+    },
+    {
+      "id": "m-0104",
+      "conversation_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "created_at": "2026-12-02T09:01:00Z",
+      "sender_id": "7000001",
+      "message_type": "legacy_reply",
+      "data": {
+        "entity_type": "message",
+        "created_time_ago": "3 days ago",
+        "created_at_ts": "2026-12-02T09:01:00Z",
+        "entity": {
+          "id": 104,
+          "user_id": 7000001,
+          "body": "",
+          "photos": [
+            {
+              "id": 77,
+              "url": "https://images.example.test/msg.jpg"
+            }
+          ],
+          "is_hidden": false,
+          "safety_flag": null,
+          "sent_via_mobile": true
+        }
+      }
+    },
+    {
+      "id": "m-0105",
+      "conversation_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "created_at": "2026-12-02T09:02:00Z",
+      "sender_id": "7000001",
+      "message_type": "legacy_offer_request",
+      "data": {
+        "entity_type": "offer_request_message",
+        "id": 105,
+        "created_at_ts": "2026-12-02T09:02:00Z",
+        "entity": {
+          "user_id": 7000001,
+          "offer_request_id": 880001,
+          "transaction_id": 6100001,
+          "price": {
+            "amount": "10.0",
+            "currency_code": "GBP"
+          },
+          "original_price": {
+            "amount": "12.0",
+            "currency_code": "GBP"
+          },
+          "currency": "GBP",
+          "current": true,
+          "price_fixed": false,
+          "status": 10,
+          "status_title": "Pending",
+          "title": "Offer",
+          "body": "",
+          "price_label": "\u00a310.00",
+          "original_price_label": "\u00a312.00"
+        }
+      }
+    }
+  ],
+  "pagination": {
+    "has_next": false,
+    "has_prev": false
+  }
 }

@@ -47,6 +47,7 @@ import {
 import { alarmDelayMinutes, checkRateLimit } from "../lib/rate-limiter.js";
 import { postFavouriteEvent, confirmSent, RenderError } from "../lib/render-client.js";
 import { guard } from "../lib/guard.js";
+import { vinted } from "../lib/vinted-client.js";
 
 const POLL_ALARM = "haggle-poll";
 const POLL_INTERVAL_MINUTES = 10;
@@ -124,7 +125,7 @@ async function handlePollAlarm() {
   try {
     notifications = await fetchNotifications(session.token);
   } catch (err) {
-    if (err.code === "no_vinted_tab") {
+    if (err.code === "no_vinted_tab" || err.kind === "no_tab") {
       console.warn("[Haggle] No Vinted tab open — skipping poll.");
     } else {
       console.error("[Haggle] Failed to fetch notifications:", err.message);
@@ -737,6 +738,12 @@ self.debugTripBreaker = async (reason = "debug") => {
   return guard.getStatus();
 };
 self.guard = guard;
+// Read-only client calls from the SW console, e.g. await debugVinted("me"),
+// await debugVinted("notifications"), await debugVinted("wardrobe", "<yourUserId>").
+self.debugVinted = async (name, ...args) => {
+  if (typeof vinted[name] !== "function") return { ok: false, error: `unknown read: ${name}`, reads: Object.keys(vinted) };
+  return vinted[name](...args);
+};
 self.debugForceSend = () => handleDebugForceSend(false);
 self.debugClear = async () => {
   await chrome.storage.local.remove([

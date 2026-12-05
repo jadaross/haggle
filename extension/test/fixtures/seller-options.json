@@ -1,1 +1,14 @@
-{ "code": 0, "seller_offer_options": { "min_price": { "amount": "7.2", "currency_code": "GBP" }, "max_price": { "amount": "12.0", "currency_code": "GBP" }, "fees_reduction_threshold": null } }
+{
+  "code": 0,
+  "seller_offer_options": {
+    "min_price": {
+      "amount": "7.2",
+      "currency_code": "GBP"
+    },
+    "max_price": {
+      "amount": "12.0",
+      "currency_code": "GBP"
+    },
+    "fees_reduction_threshold": null
+  }
+}
