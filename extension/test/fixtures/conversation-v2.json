@@ -1,0 +1,15 @@
+{
+  "code": 0,
+  "conversation": {
+    "id": 3300002, "subtitle": "", "read_by_current_user": true, "read_by_opposite_user": true,
+    "opposite_user": { "id": 7000003, "login": "buyer_charlie" },
+    "transaction": { "id": 6100002, "status": 10, "offer_price": "25.5", "item_id": 9000002, "item_ids": [9000002], "available_actions": ["make_offer"], "user_side": "seller" },
+    "messages": [
+      { "entity_type": "message", "entity": { "id": 1, "user_id": 7000003, "body": "Hi, is this still available?" }, "created_at_ts": "2026-11-30T10:00:00+00:00" },
+      { "entity_type": "message", "entity": { "id": 2, "user_id": 5000001, "body": "Yes it is!" }, "created_at_ts": "2026-11-30T10:10:00+00:00" },
+      { "entity_type": "offer_message", "entity": { "id": 3, "user_id": 5000001, "price": "22.00", "original_price": "25.50", "currency": "GBP", "status": "pending" }, "created_at_ts": "2026-11-30T10:11:00+00:00" },
+      { "entity_type": "status_message", "entity": { "title": "Item reserved" }, "created_at_ts": "2026-11-30T11:00:00+00:00" },
+      { "entity_type": "message", "entity": { "id": 4, "user_id": 5000001, "body": "Let me know!" }, "created_at_ts": "2026-12-01T18:00:00+00:00" }
+    ]
+  }
+}

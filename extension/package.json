@@ -1,0 +1,14 @@
+{
+  "name": "haggle-extension",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Dev-only: test tooling for the Haggle Chrome extension. The extension itself loads unpacked with no build step.",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1",
+    "vitest": "^5.1.2"
+  }
+}

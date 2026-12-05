@@ -1,0 +1,30 @@
+{
+  "conversations": [
+    { "id": "aaaaaaaa-0000-4000-8000-000000000001", "conversation_type": "item", "created_at": "2026-12-01T10:00:00Z",
+      "is_deletable": true, "is_unread_by_current_user": true, "labels": [],
+      "data": { "inventory_items": [ { "id": 9000001, "title": "Linen Shirt" } ] },
+      "last_message": { "id": "m-0103", "conversation_id": "aaaaaaaa-0000-4000-8000-000000000001", "created_at": "2026-12-02T09:00:00Z",
+        "message_type": "legacy_reply", "sender_id": 7000001, "data": { "entity_type": "message", "entity": { "body": "Would you do 10?" } } },
+      "opposite_users": [ { "type": "member", "data": { "id": 7000001, "login_name": "buyer_alpha" } } ],
+      "statuses": [], "nudges": [] },
+    { "id": "aaaaaaaa-0000-4000-8000-000000000002", "conversation_type": "item", "created_at": "2026-11-30T10:00:00Z",
+      "is_deletable": true, "is_unread_by_current_user": false, "labels": [],
+      "data": { "inventory_items": [ { "id": 9000002, "title": "Denim Jacket" } ] },
+      "last_message": { "id": "m-0201", "conversation_id": "aaaaaaaa-0000-4000-8000-000000000002", "created_at": "2026-12-01T18:00:00Z",
+        "message_type": "legacy_reply", "sender_id": 5000001, "data": { "entity_type": "message", "entity": { "body": "Hi, still available if you're keen" } } },
+      "opposite_users": [ { "type": "member", "data": { "id": 7000003, "login_name": "buyer_charlie" } } ],
+      "statuses": [], "nudges": [] },
+    { "id": "aaaaaaaa-0000-4000-8000-000000000003", "conversation_type": "item", "created_at": "2026-11-29T10:00:00Z",
+      "is_deletable": true, "is_unread_by_current_user": true, "labels": [],
+      "data": { "inventory_items": [ { "id": 9000001, "title": "Linen Shirt" } ] },
+      "last_message": { "id": "m-0302", "conversation_id": "aaaaaaaa-0000-4000-8000-000000000003", "created_at": "2026-12-02T08:00:00Z",
+        "message_type": "legacy_offer_request", "sender_id": 7000002,
+        "data": { "entity_type": "offer_request_message", "entity": { "id": 880001, "price": { "amount": "9.0", "currency_code": "GBP" }, "status": "pending" } } },
+      "opposite_users": [ { "type": "member", "data": { "id": 7000002, "login_name": "buyer_bravo" } } ],
+      "statuses": [], "nudges": [] }
+  ],
+  "available_filters": [ { "type": "orders_todo", "label": "Orders to do" } ],
+  "current_filters": [], "current_sort": "recency",
+  "pagination": { "has_next": false, "has_prev": false, "next_cursor": null },
+  "pagination_temp": { "has_next": false, "next_cursor": null }
+}

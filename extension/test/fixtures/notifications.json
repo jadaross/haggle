@@ -1,0 +1,32 @@
+{
+  "code": 0,
+  "notifications": [
+    { "id": "n-1001", "entry_type": 20, "subject_id": 9000001, "user_id": 5000001,
+      "body": "buyer_alpha added your Linen Shirt to their favourites.",
+      "link": "/items/9000001/want_it/new?offering_id=7000001",
+      "photo": null, "photo_type": "item", "small_photo_url": null, "is_read": false, "updated_at": "2026-12-01T10:00:00+00:00" },
+    { "id": "n-1002", "entry_type": 20, "subject_id": 9000001, "user_id": 5000001,
+      "body": "buyer_bravo added your Linen Shirt to their favourites.",
+      "link": "/items/9000001/want_it/new?offering_id=7000002",
+      "photo": null, "photo_type": "item", "small_photo_url": null, "is_read": false, "updated_at": "2026-12-01T11:00:00+00:00" },
+    { "id": "n-1003", "entry_type": 20, "subject_id": 9000002, "user_id": 5000001,
+      "body": "buyer_charlie added your Denim Jacket to their favourites.",
+      "link": "vintedfr://messaging?item_id=9000002&user_id=7000003&portal=fr",
+      "photo": null, "photo_type": "item", "small_photo_url": null, "is_read": true, "updated_at": "2026-12-01T12:00:00+00:00" },
+    { "id": "n-1004", "entry_type": 50, "subject_id": 8000555, "user_id": 5000001,
+      "body": "An item you favourited dropped in price.",
+      "link": "/items/8000555", "photo": null, "photo_type": "item", "small_photo_url": null, "is_read": true, "updated_at": "2026-12-01T12:30:00+00:00" },
+    { "id": "n-1005", "entry_type": 20, "subject_id": 9000002, "user_id": 5000001,
+      "body": "buyer_delta added your Denim Jacket to their favourites.",
+      "link": "/items/9000002/want_it/new?offering_id=7000004",
+      "photo": null, "photo_type": "item", "small_photo_url": null, "is_read": false, "updated_at": "2026-12-01T13:00:00+00:00" },
+    { "id": "n-1006", "entry_type": 290, "subject_id": 6000001, "user_id": 5000001,
+      "body": "Leave feedback for your recent order.",
+      "link": "/transactions/6000001/feedback", "photo": null, "photo_type": null, "small_photo_url": null, "is_read": true, "updated_at": "2026-12-01T14:00:00+00:00" },
+    { "id": "n-1007", "entry_type": 20, "subject_id": 9000001, "user_id": 5000001,
+      "body": "buyer_delta added your Linen Shirt to their favourites.",
+      "link": "/items/9000001/want_it/new?offering_id=7000004",
+      "photo": null, "photo_type": "item", "small_photo_url": null, "is_read": false, "updated_at": "2026-12-01T15:00:00+00:00" }
+  ],
+  "pagination": { "current_page": 1, "total_pages": 3, "total_entries": 47, "per_page": 50 }
+}

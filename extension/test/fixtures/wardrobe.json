@@ -1,0 +1,28 @@
+{
+  "code": 0,
+  "items": [
+    { "id": 9000001, "title": "Linen Shirt", "user_id": 5000001,
+      "price": { "amount": "12.0", "currency_code": "GBP" }, "currency": "GBP",
+      "brand": "Acme Basics", "size": "M", "status": "Very good",
+      "photos": [ { "id": 1, "url": "https://images.example.test/1.jpg", "full_size_url": "https://images.example.test/1-full.jpg" },
+                  { "id": 2, "url": "https://images.example.test/2.jpg", "full_size_url": "https://images.example.test/2-full.jpg" } ],
+      "url": "https://www.vinted.co.uk/items/9000001-linen-shirt", "path": "/items/9000001-linen-shirt",
+      "favourite_count": 6, "view_count": 140, "is_reserved": false, "is_closed": false, "is_hidden": false, "is_draft": false,
+      "can_edit": true, "can_push_up": true, "promoted": false },
+    { "id": 9000002, "title": "Denim Jacket", "user_id": 5000001,
+      "price": { "amount": "25.5", "currency_code": "GBP" }, "currency": "GBP",
+      "brand": "Example Denim Co", "size": "S", "status": "Good",
+      "photos": [ { "id": 3, "url": "https://images.example.test/3.jpg", "full_size_url": "https://images.example.test/3-full.jpg" } ],
+      "url": "https://www.vinted.co.uk/items/9000002-denim-jacket", "path": "/items/9000002-denim-jacket",
+      "favourite_count": 2, "view_count": 33, "is_reserved": false, "is_closed": false, "is_hidden": false, "is_draft": false,
+      "can_edit": true, "can_push_up": true, "promoted": false },
+    { "id": 9000003, "title": "Wool Scarf", "user_id": 5000001,
+      "price": { "amount": "6.0", "currency_code": "GBP" }, "currency": "GBP",
+      "brand": null, "size": "One size", "status": "New with tags",
+      "photos": [],
+      "url": "https://www.vinted.co.uk/items/9000003-wool-scarf", "path": "/items/9000003-wool-scarf",
+      "favourite_count": 0, "view_count": 4, "is_reserved": true, "is_closed": false, "is_hidden": false, "is_draft": false,
+      "can_edit": true, "can_push_up": false, "promoted": false }
+  ],
+  "pagination": { "current_page": 1, "total_pages": 1, "total_entries": 3, "per_page": 96 }
+}

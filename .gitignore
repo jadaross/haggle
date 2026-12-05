@@ -27,3 +27,5 @@ build/
 .idea/
 *.swp
 memory/
+# Node (extension dev tooling)
+node_modules/

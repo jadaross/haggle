@@ -1,0 +1,6 @@
+{ "my_orders": [
+    { "conversation_id": "aaaaaaaa-0000-4000-8000-000000000009", "date": "2026-11-28T15:00:00Z", "escrow_order_id": 4400001,
+      "escrow_order_uuid": "bbbbbbbb-0000-4000-8000-000000000001", "kind": "sold", "photo_url": null,
+      "price": { "amount": "8.5", "currency_code": "GBP" }, "status": "Shipping label sent to seller.", "title": "Striped Tee",
+      "transaction_id": 6100009, "transaction_user_status": "needs_action" } ],
+  "pagination": { "current_page": 1, "total_pages": 1, "total_entries": 1, "per_page": 20 }, "order_details_enabled": true }
