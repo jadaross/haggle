@@ -65,9 +65,12 @@ Pydantic models `Item`, `Buyer`, `Msg` matching the extension's normalised model
 - The OpenAPI docs show `/v2/*`, and `/events/favourite` is marked deprecated.
 - `docs/schemas/{item,buyer,msg}.json` are generated and committed.
 - `CLAUDE.md` database table and module layout sections are updated.
+- `backend/render.yaml` runs `alembic upgrade head` on deploy.
 
 ## Verification (user)
-After deploy to Render, `curl -H "X-API-Key: …" $HAGGLE_API/v2/settings` returns 200. Render runs migrations on deploy; confirm in the logs.
+After deploy to Render, `curl -H "X-API-Key: …" $HAGGLE_API/v2/settings` returns 200. Confirm in the deploy logs that `alembic upgrade head` ran.
+
+> **Correction (H0-07 run):** this ticket originally said Render already runs migrations on deploy. It didn't: `render.yaml` had no migration step. H0-07 adds `alembic upgrade head &&` to the start command (the free plan has no pre-deploy command).
 
 ## Files owned
 `backend/**` (except `tests/conftest.py`, which H0-00 owns; extend it, don't rewrite it), `docs/schemas/**`, and `CLAUDE.md` backend sections.

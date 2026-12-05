@@ -9,6 +9,7 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 | H0-00 | ✅ done | see `git log --grep H0-00` | Vitest + jsdom harness, chrome mock, fake Vinted, fixtures, pytest + Postgres |
 | H0-01 | ✅ done | see `git log --grep H0-01` | `lib/guard.js`, `lib/presence.js`, popup kill switch + breaker banner, static write test |
 | H0-02 | ✅ done | see `git log --grep H0-02` | `lib/vinted-client.js`; legacy `fetchNotifications` is now a shim (B6, B10 fixed). Verified live read-only. |
+| H0-07 | 🟡 code done, deploy blocked | see `git log --grep H0-07` | Migration `0002_v2_core`, `/v2` router, shared schemas + `docs/schemas/*.json`, `v2_opening` structured prompt, floor/content guard, `generate_structured`. 84 backend tests green. **Not deployed:** the Render Postgres no longer exists (see Blocked). |
 
 ## How to run the tests
 - `scripts/test.sh` runs both suites.
@@ -27,6 +28,13 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 - H0-01: execute failures return a fifth status, `failed` (with `error.kind`); budgets count the attempt.
 - H0-02: `VintedError` adds `server` (5xx) to the ticket's kinds. HTML where JSON was expected counts as a DataDome challenge (fail closed), so a 5xx HTML error page will trip the breaker. That's deliberate.
 - H0-02: fixtures were updated to the live-verified shapes (see `test/fixtures/README.md`).
+- H0-07: extra columns beyond the ticket's "key columns": `leads.draft` (jsonb, stores the draft for idempotency), `items.favourite_count/view_count/listed_at` (from the normalised Item, needed by H2), `api_keys.bundle_tiers` (for `/v2/settings`).
+- H0-07: `/v2/leads/draft` also refuses drafts with contact details, links or platform names (`422 content_violation`), with the same one-regeneration rule as the floor check. Em dashes are fixed server-side instead of regenerating. A refused lead stays refused (repeat calls return the same 422 without calling Claude); a `rate_limited` or `generation_failed` lead can be retried. Only successful drafts count against the daily cap.
+- H0-07: the price check reads `£N`, `N quid/pounds`, `£N off` (→ list price − N) and `N% off` (→ list price × (1 − N%)), except percentages matching a configured bundle tier.
+- H0-07: models: `model_draft = claude-sonnet-5-5` (effort `low`, server-side refusal fallback `"default"`), `model_classify = claude-haiku-5-5`. v1 keeps `claude-sonnet-4-6`.
+- H0-07: **SDK pin:** Render was installing `anthropic` 2.17.0 (unpinned `>=0.40`) while the local venv had 0.97. `pyproject.toml` now pins `anthropic>=2.17,<3`; the local venv was upgraded to match.
+- H0-07: buyer usernames are not sent to Claude (the prompt describes the buyer as new/experienced only).
+- H0-07: `Item`/`Buyer`/`Msg` forbid unknown fields and require every key (nullable where the ticket says null). The extension-side fixture validation against `docs/schemas/*.json` lands with H0-03/H0-04, when the normalised fixtures exist.
 - H0-01: the legacy service worker now sends **only** through the guard, never creates conversations at poll time (B4), and doesn't send when the re-check fails (B8). This is a stop-gap until H0-05 replaces the pipeline. `lib/vinted-api.js` is allow-listed in the static test until H0-04 deletes it.
 
 ## New findings
@@ -42,4 +50,4 @@ Running log for the ticket run. Newest entries at the bottom of each section.
   - `seller_options` money fields are `{amount, currency_code}`.
 
 ## Blocked / waiting on the user
-_(none yet)_
+- **Render Postgres is gone (found 5 Dec 2026, H0-07).** The Render workspace has no Postgres instance, and the service's `DATABASE_URL` host no longer resolves (`socket.gaierror: Name or service not known` on live `/events/favourite` calls). The free database was created in April, so it has most likely expired. `/health` still returns 200 because it doesn't touch the DB, but every DB endpoint returns 500. H0-07 adds `alembic upgrade head` to the start command, so pushing it would fail the deploy until a database exists. Waiting on the user to choose a database.

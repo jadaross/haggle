@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import json
+import logging
 import time
+from dataclasses import dataclass
 
 import anthropic
 
 from app.adapters.base import FavouriteEvent
 from app.config import settings
 from app.prompts import v1_followup, v1_opening
+
+logger = logging.getLogger("haggle.claude")
 
 _client = anthropic.Anthropic(
     api_key=settings.anthropic_api_key,
@@ -112,3 +117,95 @@ def generate_followup_message(
         output_tokens=response.usage.output_tokens,
         latency_ms=latency_ms,
     )
+
+
+# ── v2: structured output (H0-07) ────────────────────────────────────────────
+
+# Models that accept the server-side refusal fallback (`fallbacks: "default"`,
+# beta server-side-fallback-2026-07-01). Haiku has no server-side fallback.
+_FALLBACK_MODELS = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5", "claude-fable-5-1", "claude-fable-5-2")
+_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+
+@dataclass
+class StructuredResult:
+    data: dict
+    model: str
+    input_tokens: int
+    output_tokens: int
+    latency_ms: int
+
+
+class StructuredGenerationError(Exception):
+    """kind: refusal | invalid_json | api_error"""
+
+    def __init__(self, kind: str, message: str = "") -> None:
+        self.kind = kind
+        super().__init__(f"{kind}: {message}" if message else kind)
+
+
+def _create(**kwargs):
+    model = kwargs["model"]
+    if model in _FALLBACK_MODELS:
+        return _client.beta.messages.create(**kwargs, betas=[_FALLBACK_BETA], fallbacks="default")
+    return _client.messages.create(**kwargs)
+
+
+def generate_structured(
+    system: str,
+    user: str,
+    schema: dict | None = None,
+    *,
+    model: str | None = None,
+    max_tokens: int = 2048,
+    prompt_version: str = "",
+    effort: str | None = None,
+) -> StructuredResult:
+    """
+    One Claude call that must return a JSON object. With `schema`, the API
+    constrains the output (output_config.format). Retries once if the text
+    still doesn't parse (e.g. cut off at max_tokens). Raises
+    StructuredGenerationError on refusal, API error or a second bad parse.
+    """
+    model = model or settings.model_draft
+    output_config: dict = {"effort": effort or settings.draft_effort}
+    if schema is not None:
+        output_config["format"] = {"type": "json_schema", "schema": schema}
+    kwargs = dict(
+        model=model,
+        max_tokens=max_tokens,
+        system=system,
+        messages=[{"role": "user", "content": user}],
+        output_config=output_config,
+    )
+
+    in_tok = out_tok = 0
+    t0 = time.monotonic()
+    last_error = ""
+    for _attempt in range(2):
+        try:
+            response = _create(**kwargs)
+        except anthropic.APIError as e:
+            raise StructuredGenerationError("api_error", type(e).__name__) from e
+        in_tok += response.usage.input_tokens
+        out_tok += response.usage.output_tokens
+        if response.stop_reason == "refusal":
+            details = getattr(response, "stop_details", None)
+            raise StructuredGenerationError("refusal", str(getattr(details, "category", "") or ""))
+        text = "".join(getattr(b, "text", "") for b in response.content if getattr(b, "type", "") == "text")
+        try:
+            data = json.loads(text)
+            if not isinstance(data, dict):
+                raise ValueError("not an object")
+        except ValueError as e:
+            last_error = f"{e} (stop_reason={response.stop_reason})"
+            logger.warning("generate_structured %s: unparseable output, retrying: %s", prompt_version, last_error)
+            continue
+        return StructuredResult(
+            data=data,
+            model=getattr(response, "model", None) or model,
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            latency_ms=int((time.monotonic() - t0) * 1000),
+        )
+    raise StructuredGenerationError("invalid_json", last_error)

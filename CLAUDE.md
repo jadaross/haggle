@@ -26,6 +26,9 @@ pytest
 # Run a single test file
 pytest tests/path/to/test_file.py
 
+# Regenerate docs/schemas/*.json after changing app/schemas/v2.py
+python scripts/export_schemas.py
+
 # Create a new migration
 alembic revision --autogenerate -m "description"
 
@@ -96,28 +99,50 @@ When working on the extension, these are exposed on `self` in the SW console (ch
 
 ### Database tables
 
+All v2 tables are keyed by `api_key_hash`; money is integer minor units (pence).
+
 | Table | Purpose |
 |---|---|
-| `api_keys` | Per-seller keys with floor_pct, daily_limit, persona |
-| `favourite_events` | One row per notification; status tracks pipeline stage |
-| `sent_messages` | Generated messages with token counts and latency |
-| `daily_rate_limits` | Rolling daily counter keyed by (api_key_hash, date) |
-| `checkpoints*` | LangGraph schema stubs for a future multi-turn V2 |
+| `api_keys` | Per-seller keys with floor_pct, daily_limit, persona, bundle_tiers (jsonb) |
+| `leads` | One row per favourite notification (`notification_id` = the extension's `lead_id`, unique per key). `state`/`reason` track the pipeline; `draft` (jsonb) stores the generated draft so `/v2/leads/draft` is idempotent |
+| `items` | Normalised listings (from `/v2/items/upsert` and drafts); `status` ∈ active/reserved/sold/hidden/closed |
+| `buyers` | Normalised buyers (feedback count/rating, item count, `is_past_buyer`) |
+| `conversations` | One per Vinted conversation; `state` ∈ opened/replied/negotiating/reserved/sold/lost/dormant |
+| `messages_log` | Every message in/out; `generated_by` human/haggle, `prompt_version` |
+| `offers` | Offers on a transaction (seller/buyer; sent/accepted/rejected/countered/expired) |
+| `item_facts` | Answers to buyer questions per item (seller/description/inferred), H1-03 |
+| `price_changes` | Planned and executed price changes (planned/dry_run/executed/reverted), H2 |
+| `actions_audit` | Mirror of the extension guard's audit log (`/v2/audit`, deduped on entry id) |
+| `daily_rate_limits` | Rolling daily counter keyed by (api_key_hash, date); v1 sends and v2 drafts both count |
+| `favourite_events`, `sent_messages` | v1 history (deprecated `/events/favourite`); new code doesn't write them |
+| `checkpoints*` | LangGraph schema stubs (unused) |
 
-### Event status lifecycle
+### Lead states (v2)
 
-`received` → `generating` → `sent` (happy path)  
-`received` → `rate_limited` (daily cap hit)
+`received` → `drafted` (happy path) · `rate_limited` (daily cap hit; retryable) · `draft_rejected` (`reason` = floor_violation / content_violation after one regeneration; the extension queues it for approval). H0-05 adds the extension-side states.
+
+### API v2 (`app/routers/v2.py`, `X-API-Key` header)
+
+- `POST /v2/leads/draft`: `{lead_id, item: Item, buyer: Buyer, conversation: {messages: Msg[]}|null, seller: {floor_pct, persona, bundle_tiers?}}` → `{message_text, intended_discount_pct, reasoning, prompt_version, model}`. Idempotent on `lead_id`; enforces min(per-key daily_limit, `HARD_DAILY_CAP`) (429). The draft is checked for prices below the floor and for contact details, links or platform names; one regeneration, then `422 floor_violation | content_violation`. Claude failures (refusal, API error, bad JSON twice) → `502 generation_failed`.
+- `POST /v2/items/upsert`, `POST /v2/buyers/upsert` (batches ≤ 500), `POST /v2/audit` (guard entries), `GET|PUT /v2/settings` (partial PUT).
+- `Item`, `Buyer`, `Msg` (`app/schemas/v2.py`) are the extension's normalised models, camelCase, unknown fields rejected. After changing one run `python scripts/export_schemas.py` (writes `docs/schemas/*.json`; a test fails while they're stale).
+- `/events/favourite` is deprecated (one release, old extension only).
+
+### Models
+
+`config.py`: `model_draft = "claude-sonnet-5-5"` (drafting, effort `low`), `model_classify = "claude-haiku-5-5"` (H1-02). v1 keeps `claude_model`. `claude_service.generate_structured()` uses structured outputs (`output_config.format` json_schema), retries once on unparseable JSON, sends Sonnet/Opus calls with the server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`), and raises `StructuredGenerationError(kind)` on refusal or API error. The SDK is pinned to `anthropic>=2.17,<3` (what Render installs). Buyer usernames are never sent to Claude.
 
 ### Backend module layout
 
-- `app/adapters/` — parse raw extension payloads into typed dataclasses (`base.py` defines `FavouriteEvent`, `Item`, `Buyer`)
-- `app/services/event_processor.py` — the main pipeline function; orchestrates all steps
-- `app/services/claude_service.py` — thin Anthropic SDK wrapper; returns a `GeneratedMessage`
-- `app/prompts/v1_opening.py` — prompt templates and `build_user_prompt()`
-- `app/routers/` — FastAPI route handlers (events, stats)
-- `app/db/` — SQLAlchemy async engine, models, Alembic migrations
+- `app/routers/` — route handlers: `v2.py` (current), `events.py` (deprecated v1), `stats.py`
+- `app/schemas/v2.py` — the shared contract (`Item`, `Buyer`, `Msg`) and v2 request/response models
+- `app/services/drafts.py` — the `/v2/leads/draft` pipeline, floor and content checks, item/buyer upserts
+- `app/services/claude_service.py` — Anthropic SDK wrapper: `generate_structured()` (v2) and the v1 generators
+- `app/prompts/v2_opening.py` — v2 prompt, output schema and `build_user_prompt()`; `v1_*.py` for the deprecated path
+- `app/services/event_processor.py` — v1 pipeline; also `hash_key` / `resolve_api_key` used by v2 auth
+- `app/adapters/` — v1 payload parsing
+- `app/db/` — SQLAlchemy async engine, models, Alembic migrations (`0001` initial, `0002_v2_core`)
 
 ## Deployment
 
-Backend deploys to Render via `backend/render.yaml`. Push to `main` triggers a redeploy. The `DATABASE_URL` is injected automatically from the linked Render Postgres instance; `ANTHROPIC_API_KEY` must be set manually in the Render dashboard.
+Backend deploys to Render via `backend/render.yaml`. A push to `main` that touches `backend/` triggers a redeploy (Render ignores changes outside `rootDir`). The start command runs `alembic upgrade head` before uvicorn, so migrations apply on every deploy and a failing migration fails the deploy. Never push a red backend. The `DATABASE_URL` is injected automatically from the linked Render Postgres instance; `ANTHROPIC_API_KEY` must be set manually in the Render dashboard.

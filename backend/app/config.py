@@ -21,7 +21,13 @@ class Settings(BaseSettings):
     # Server-side hard cap regardless of user config
     hard_daily_cap: int = 50
 
+    # v1 (/events/favourite, deprecated) keeps its original model.
     claude_model: str = "claude-sonnet-4-6"
+    # v2 models per task (H0-07). Drafting: Sonnet class. Classification (H1-02): Haiku class.
+    model_draft: str = "claude-sonnet-5-5"
+    model_classify: str = "claude-haiku-5-5"
+    # Short casual messages don't need deep thinking.
+    draft_effort: str = "low"
     log_level: str = "INFO"
 
     # Minimum gap between sends (seconds) even if multiple events fire at once

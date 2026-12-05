@@ -12,7 +12,8 @@ from app.schemas.events import (
 )
 from app.services.event_processor import ProcessingError, confirm_sent, process_favourite_event
 
-router = APIRouter(prefix="/events", tags=["events"])
+# Deprecated (H0-07): kept for one release for the old extension. New code uses /v2.
+router = APIRouter(prefix="/events", tags=["events (deprecated)"], deprecated=True)
 
 
 @router.post(

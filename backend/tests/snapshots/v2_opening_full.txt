@@ -1,0 +1,24 @@
+Item:
+  Title: Levi's 501 straight jeans
+  Listed price: £30.00
+  Brand: Levi's
+  Size: W32 L32
+  Condition: Very good
+  Category: Jeans
+  Colour: Blue
+  Description: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…
+  Demand: lots of interest (7 favourites)
+
+Floor price (lowest acceptable): £24.00
+Room to negotiate: yes, up to £6.00 off
+Bundle discounts: 2+ items 10% off, 3+ items 15% off
+
+Buyer: experienced buyer (12 reviews, rated 4.8/5)
+
+Seller persona: Friendly student clearing out my wardrobe.
+
+Conversation so far:
+  buyer: Hi, are these still available?
+  buyer: [offer £22.00]
+
+Write the message.

@@ -1,0 +1,192 @@
+"""
+v2 API contract (H0-07).
+
+`Item`, `Buyer` and `Msg` are the extension's normalised models (H0-03, H0-04)
+field-for-field, camelCase on the wire. They forbid unknown fields so the two
+sides can't drift silently: `scripts/export_schemas.py` writes them to
+`docs/schemas/*.json`, and the extension tests validate their fixtures against
+those files. Change a model here → re-export → update the extension.
+
+Request/response envelopes (lead_id, seller, …) are snake_case, as in the ticket.
+"""
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+def _vinted_id():
+    return Field(..., min_length=1, max_length=32, pattern=r"^\d+$")
+
+
+class _Wire(BaseModel):
+    """camelCase on the wire, snake_case in Python, unknown fields rejected."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+
+class Item(_Wire):
+    """Normalised listing (extension lib/items.js)."""
+
+    model_config = ConfigDict(title="Item")
+
+    id: str = _vinted_id()
+    title: str = Field(..., min_length=1, max_length=300)
+    price: float = Field(..., gt=0, le=100000, description="Major units (pounds). Never 0: unknown price means no Item.")
+    currency: Literal["GBP"]
+    brand: str | None = Field(..., max_length=200)
+    size: str | None = Field(..., max_length=100)
+    condition: str | None = Field(..., max_length=100, description='wardrobe `status`, e.g. "Good"')
+    description: str | None = Field(..., max_length=10000)
+    category: str | None = Field(..., max_length=200)
+    color: str | None = Field(..., max_length=100)
+    photos: list[str] = Field(..., max_length=5)
+    url: str = Field(..., max_length=500)
+    favourite_count: int | None = Field(..., ge=0)
+    view_count: int | None = Field(..., ge=0)
+    is_reserved: bool
+    is_hidden: bool
+    is_closed: bool
+    listed_at: str | None = Field(..., max_length=40)
+
+
+class Buyer(_Wire):
+    """Normalised user who favourited / messages (extension lib/buyers.js). Missing data is null."""
+
+    model_config = ConfigDict(title="Buyer")
+
+    id: str = _vinted_id()
+    login: str | None = Field(..., max_length=100)
+    feedback_count: int | None = Field(..., ge=0)
+    feedback_rating: float | None = Field(..., ge=0, le=5)
+    item_count: int | None = Field(..., ge=0)
+    city: str | None = Field(..., max_length=100)
+    last_logged_in_at: str | None = Field(..., max_length=40)
+    is_past_buyer: bool
+
+
+class MsgOffer(_Wire):
+    model_config = ConfigDict(title="MsgOffer")
+
+    price: float = Field(..., ge=0, le=100000)
+    currency: str = Field(..., max_length=8)
+    original_price: float | None = Field(default=None, ge=0, le=100000)
+
+
+class Msg(_Wire):
+    """One conversation message, normalised from either messaging shape (extension lib/conversations.js)."""
+
+    model_config = ConfigDict(title="Msg")
+
+    id: str | None = Field(..., max_length=64)
+    conversation_id: str = Field(..., min_length=1, max_length=64)
+    sender_id: str | None = Field(..., max_length=32)
+    role: Literal["buyer", "seller", "system"]
+    kind: Literal["text", "offer", "system", "other"]
+    text: str = Field(..., max_length=4000)
+    offer: MsgOffer | None = None
+    created_at: str = Field(..., max_length=40, description="ISO 8601")
+
+
+# ── Envelopes ────────────────────────────────────────────────────────────────
+
+
+class BundleTier(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min_items: int = Field(..., ge=2, le=20)
+    discount_pct: float = Field(..., gt=0, le=50)
+
+
+class SellerConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    floor_pct: int = Field(..., ge=50, le=100)
+    persona: str | None = Field(default=None, max_length=500)
+    bundle_tiers: list[BundleTier] | None = Field(default=None, max_length=5)
+
+
+class ConversationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    messages: list[Msg] = Field(default_factory=list, max_length=100)
+
+
+class DraftRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lead_id: str = Field(..., min_length=1, max_length=100, description="Idempotency key (the notification id)")
+    item: Item
+    buyer: Buyer
+    conversation: ConversationIn | None = None
+    seller: SellerConfig
+
+
+class DraftResponse(BaseModel):
+    message_text: str
+    intended_discount_pct: float | None
+    reasoning: str
+    prompt_version: str
+    model: str
+
+
+class UpsertItemsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[Item] = Field(..., max_length=500)
+
+
+class UpsertBuyersRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    buyers: list[Buyer] = Field(..., max_length=500)
+
+
+class UpsertResponse(BaseModel):
+    upserted: int
+
+
+class AuditEntry(BaseModel):
+    """A guard audit entry (extension lib/guard.js). Extra keys are kept in the stored JSON."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str = Field(..., min_length=1, max_length=100)
+    ts: int = Field(..., ge=0, description="epoch ms")
+    type: str = Field(..., max_length=100)
+    key: str | None = Field(default=None, max_length=300)
+    status: str = Field(..., max_length=50)
+    reason: str | None = Field(default=None, max_length=200)
+    summary: str | None = Field(default=None, max_length=1000)
+    payload: Any = None
+    httpStatus: int | None = None
+    durationMs: int | None = None
+
+
+class AuditRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    entries: list[AuditEntry] = Field(..., max_length=500)
+
+
+class AuditResponse(BaseModel):
+    received: int
+    inserted: int
+
+
+class SettingsOut(BaseModel):
+    floor_pct: int
+    seller_persona: str | None
+    daily_limit: int
+    bundle_tiers: list[BundleTier]
+    hard_daily_cap: int
+
+
+class SettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    floor_pct: int | None = Field(default=None, ge=50, le=100)
+    seller_persona: str | None = Field(default=None, max_length=500)
+    daily_limit: int | None = Field(default=None, ge=1, le=50)
+    bundle_tiers: list[BundleTier] | None = Field(default=None, max_length=5)

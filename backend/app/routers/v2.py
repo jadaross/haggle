@@ -1,0 +1,137 @@
+"""
+API v2 (H0-07). Auth: `X-API-Key: <raw key>` header (hashed before lookup).
+Errors: {"detail": {"error": <code>, "detail": <text>}} with the HTTP status.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.db.database import get_db
+from app.db.models import ActionAudit, ApiKey
+from app.schemas.v2 import (
+    AuditRequest,
+    AuditResponse,
+    DraftRequest,
+    DraftResponse,
+    SettingsOut,
+    SettingsUpdate,
+    UpsertBuyersRequest,
+    UpsertItemsRequest,
+    UpsertResponse,
+)
+from app.services import drafts
+from app.services.event_processor import ProcessingError, resolve_api_key
+
+router = APIRouter(prefix="/v2", tags=["v2"])
+
+_ERR = {
+    401: {"description": "Missing or invalid X-API-Key"},
+    422: {"description": "Validation error, or a draft refused (floor_violation / content_violation)"},
+}
+
+
+def _http(e: ProcessingError) -> HTTPException:
+    return HTTPException(status_code=e.status_code, detail={"error": e.error_code, "detail": e.message})
+
+
+async def current_key(
+    x_api_key: str | None = Header(default=None, max_length=200),
+    db: AsyncSession = Depends(get_db),
+) -> ApiKey:
+    if not x_api_key:
+        raise HTTPException(status_code=401, detail={"error": "invalid_api_key", "detail": "X-API-Key header required."})
+    try:
+        return await resolve_api_key(db, x_api_key)
+    except ProcessingError as e:
+        raise _http(e) from e
+
+
+@router.post(
+    "/leads/draft",
+    response_model=DraftResponse,
+    responses={**_ERR, 429: {"description": "daily_limit_reached"}, 502: {"description": "generation_failed"}},
+)
+async def draft_lead(body: DraftRequest, key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db)):
+    """Draft the first message for a lead. Idempotent on `lead_id`: a repeat returns the stored draft."""
+    try:
+        return await drafts.draft_for_lead(db, key, body)
+    except ProcessingError as e:
+        raise _http(e) from e
+
+
+@router.post("/items/upsert", response_model=UpsertResponse, responses=_ERR)
+async def items_upsert(body: UpsertItemsRequest, key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db)):
+    n = await drafts.upsert_items(db, key.key_hash, body.items)
+    await db.commit()
+    return {"upserted": n}
+
+
+@router.post("/buyers/upsert", response_model=UpsertResponse, responses=_ERR)
+async def buyers_upsert(body: UpsertBuyersRequest, key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db)):
+    n = await drafts.upsert_buyers(db, key.key_hash, body.buyers)
+    await db.commit()
+    return {"upserted": n}
+
+
+@router.post("/audit", response_model=AuditResponse, responses=_ERR)
+async def audit_append(body: AuditRequest, key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db)):
+    """Append guard audit entries. Re-sending an entry (same id) is a no-op."""
+    if not body.entries:
+        return {"received": 0, "inserted": 0}
+    rows = [
+        dict(
+            api_key_hash=key.key_hash,
+            entry_id=e.id,
+            ts=datetime.fromtimestamp(e.ts / 1000, tz=timezone.utc),
+            type=e.type,
+            key=e.key,
+            status=e.status,
+            reason=e.reason,
+            summary=e.summary,
+            http_status=e.httpStatus,
+            duration_ms=e.durationMs,
+            entry=e.model_dump(mode="json"),
+        )
+        for e in body.entries
+    ]
+    res = await db.execute(
+        pg_insert(ActionAudit).values(rows).on_conflict_do_nothing(constraint="uq_actions_audit_entry").returning(ActionAudit.id)
+    )
+    inserted = len(res.fetchall())
+    await db.commit()
+    return {"received": len(rows), "inserted": inserted}
+
+
+def _settings_out(key: ApiKey) -> dict:
+    return {
+        "floor_pct": key.floor_pct,
+        "seller_persona": key.seller_persona,
+        "daily_limit": key.daily_limit,
+        "bundle_tiers": key.bundle_tiers or [],
+        "hard_daily_cap": settings.hard_daily_cap,
+    }
+
+
+@router.get("/settings", response_model=SettingsOut, responses=_ERR)
+async def get_settings(key: ApiKey = Depends(current_key)):
+    return _settings_out(key)
+
+
+@router.put("/settings", response_model=SettingsOut, responses=_ERR)
+async def put_settings(body: SettingsUpdate, key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db)):
+    """Partial update: only fields present in the body change."""
+    changes = body.model_dump(exclude_unset=True, mode="json")
+    for field in ("floor_pct", "daily_limit"):
+        if field in changes and changes[field] is None:
+            raise HTTPException(status_code=422, detail={"error": "validation_error", "detail": f"{field} cannot be null"})
+    if "bundle_tiers" in changes and changes["bundle_tiers"] is None:
+        changes["bundle_tiers"] = []
+    for k, v in changes.items():
+        setattr(key, k, v)
+    await db.commit()
+    return _settings_out(key)

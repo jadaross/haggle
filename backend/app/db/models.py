@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import BYTEA, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
@@ -20,6 +20,7 @@ class ApiKey(Base):
     floor_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=80)
     daily_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    bundle_tiers: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)  # H0-07
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     events: Mapped[list["FavouriteEvent"]] = relationship(back_populates="api_key_rel", foreign_keys="FavouriteEvent.api_key_hash", primaryjoin="ApiKey.key_hash == FavouriteEvent.api_key_hash")
@@ -109,3 +110,152 @@ class LangGraphCheckpointWrite(Base):
     channel: Mapped[str] = mapped_column(Text, nullable=False)
     type: Mapped[str | None] = mapped_column(Text, nullable=True)
     blob: Mapped[bytes] = mapped_column(BYTEA, nullable=False)
+
+
+# ── v2 core (H0-07, migration 0002_v2_core) ──────────────────────────────────
+# All keyed by api_key_hash. Money is integer minor units (pence).
+
+class Item(Base):
+    __tablename__ = "items"
+
+    api_key_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    item_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    price_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(Text, nullable=False, default="GBP")
+    brand: Mapped[str | None] = mapped_column(Text)
+    size: Mapped[str | None] = mapped_column(Text)
+    condition: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(Text)
+    color: Mapped[str | None] = mapped_column(Text)
+    photos: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    url: Mapped[str | None] = mapped_column(Text)
+    favourite_count: Mapped[int | None] = mapped_column(Integer)
+    view_count: Mapped[int | None] = mapped_column(Integer)
+    listed_at: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="active")
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class Buyer(Base):
+    __tablename__ = "buyers"
+
+    api_key_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    buyer_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    login: Mapped[str | None] = mapped_column(Text)
+    feedback_count: Mapped[int | None] = mapped_column(Integer)
+    feedback_rating: Mapped[float | None] = mapped_column(Numeric(3, 2, asdecimal=False))
+    item_count: Mapped[int | None] = mapped_column(Integer)
+    city: Mapped[str | None] = mapped_column(Text)
+    last_logged_in_at: Mapped[str | None] = mapped_column(Text)
+    is_past_buyer: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class Lead(Base):
+    __tablename__ = "leads"
+    __table_args__ = (UniqueConstraint("api_key_hash", "notification_id", name="uq_leads_key_notification"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    api_key_hash: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    notification_id: Mapped[str] = mapped_column(Text, nullable=False)
+    item_id: Mapped[str | None] = mapped_column(Text)
+    buyer_id: Mapped[str | None] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(Text, nullable=False, default="received")
+    reason: Mapped[str | None] = mapped_column(Text)
+    conversation_id: Mapped[str | None] = mapped_column(Text)
+    transaction_id: Mapped[str | None] = mapped_column(Text)
+    draft: Mapped[dict | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+
+    api_key_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    item_id: Mapped[str | None] = mapped_column(Text)
+    buyer_id: Mapped[str | None] = mapped_column(Text)
+    transaction_id: Mapped[str | None] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(Text, nullable=False, default="opened")
+    last_buyer_msg_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seller_msg_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class MessageLog(Base):
+    __tablename__ = "messages_log"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    api_key_hash: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    conversation_id: Mapped[str | None] = mapped_column(Text, index=True)
+    direction: Mapped[str] = mapped_column(Text, nullable=False)  # in / out
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    text: Mapped[str | None] = mapped_column(Text)
+    offer_price_minor: Mapped[int | None] = mapped_column(Integer)
+    generated_by: Mapped[str] = mapped_column(Text, nullable=False, default="human")  # human / haggle
+    prompt_version: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class Offer(Base):
+    __tablename__ = "offers"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    api_key_hash: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    transaction_id: Mapped[str] = mapped_column(Text, nullable=False)
+    direction: Mapped[str] = mapped_column(Text, nullable=False)  # seller / buyer
+    price_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)  # sent / accepted / rejected / countered / expired
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ItemFact(Base):
+    __tablename__ = "item_facts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    api_key_hash: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(Text, nullable=False)
+    question_key: Mapped[str] = mapped_column(Text, nullable=False)
+    answer: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(Text, nullable=False)  # seller / description / inferred
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class PriceChange(Base):
+    __tablename__ = "price_changes"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    api_key_hash: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(Text, nullable=False)
+    old_price_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    new_price_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)
+    rule_id: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="planned")  # planned / dry_run / executed / reverted
+    planned_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ActionAudit(Base):
+    """Mirror of a guard audit entry (extension lib/guard.js, H0-01)."""
+
+    __tablename__ = "actions_audit"
+    __table_args__ = (UniqueConstraint("api_key_hash", "entry_id", name="uq_actions_audit_entry"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    api_key_hash: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    entry_id: Mapped[str] = mapped_column(Text, nullable=False)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    type: Mapped[str] = mapped_column(Text, nullable=False)
+    key: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)
+    summary: Mapped[str | None] = mapped_column(Text)
+    http_status: Mapped[int | None] = mapped_column(Integer)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    entry: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

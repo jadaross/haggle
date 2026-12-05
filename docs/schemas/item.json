@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "haggle/item.json",
+  "additionalProperties": false,
+  "description": "Normalised listing (extension lib/items.js).",
+  "properties": {
+    "id": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^\\d+$",
+      "title": "Id",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "price": {
+      "description": "Major units (pounds). Never 0: unknown price means no Item.",
+      "exclusiveMinimum": 0,
+      "maximum": 100000,
+      "title": "Price",
+      "type": "number"
+    },
+    "currency": {
+      "const": "GBP",
+      "title": "Currency",
+      "type": "string"
+    },
+    "brand": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Brand"
+    },
+    "size": {
+      "anyOf": [
+        {
+          "maxLength": 100,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Size"
+    },
+    "condition": {
+      "anyOf": [
+        {
+          "maxLength": 100,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "wardrobe `status`, e.g. \"Good\"",
+      "title": "Condition"
+    },
+    "description": {
+      "anyOf": [
+        {
+          "maxLength": 10000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Description"
+    },
+    "category": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Category"
+    },
+    "color": {
+      "anyOf": [
+        {
+          "maxLength": 100,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Color"
+    },
+    "photos": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5,
+      "title": "Photos",
+      "type": "array"
+    },
+    "url": {
+      "maxLength": 500,
+      "title": "Url",
+      "type": "string"
+    },
+    "favouriteCount": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Favouritecount"
+    },
+    "viewCount": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Viewcount"
+    },
+    "isReserved": {
+      "title": "Isreserved",
+      "type": "boolean"
+    },
+    "isHidden": {
+      "title": "Ishidden",
+      "type": "boolean"
+    },
+    "isClosed": {
+      "title": "Isclosed",
+      "type": "boolean"
+    },
+    "listedAt": {
+      "anyOf": [
+        {
+          "maxLength": 40,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Listedat"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "price",
+    "currency",
+    "brand",
+    "size",
+    "condition",
+    "description",
+    "category",
+    "color",
+    "photos",
+    "url",
+    "favouriteCount",
+    "viewCount",
+    "isReserved",
+    "isHidden",
+    "isClosed",
+    "listedAt"
+  ],
+  "title": "Item",
+  "type": "object"
+}

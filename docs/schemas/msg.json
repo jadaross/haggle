@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "haggle/msg.json",
+  "$defs": {
+    "MsgOffer": {
+      "additionalProperties": false,
+      "properties": {
+        "price": {
+          "maximum": 100000,
+          "minimum": 0,
+          "title": "Price",
+          "type": "number"
+        },
+        "currency": {
+          "maxLength": 8,
+          "title": "Currency",
+          "type": "string"
+        },
+        "originalPrice": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Originalprice"
+        }
+      },
+      "required": [
+        "price",
+        "currency"
+      ],
+      "title": "MsgOffer",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One conversation message, normalised from either messaging shape (extension lib/conversations.js).",
+  "properties": {
+    "id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Id"
+    },
+    "conversationId": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Conversationid",
+      "type": "string"
+    },
+    "senderId": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Senderid"
+    },
+    "role": {
+      "enum": [
+        "buyer",
+        "seller",
+        "system"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "text",
+        "offer",
+        "system",
+        "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "text": {
+      "maxLength": 4000,
+      "title": "Text",
+      "type": "string"
+    },
+    "offer": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MsgOffer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "createdAt": {
+      "description": "ISO 8601",
+      "maxLength": 40,
+      "title": "Createdat",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "conversationId",
+    "senderId",
+    "role",
+    "kind",
+    "text",
+    "createdAt"
+  ],
+  "title": "Msg",
+  "type": "object"
+}

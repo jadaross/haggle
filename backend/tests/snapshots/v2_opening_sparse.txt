@@ -1,0 +1,23 @@
+Item:
+  Title: Plain grey hoodie
+  Listed price: £8.00
+  Brand: -
+  Size: -
+  Condition: -
+  Category: -
+  Colour: -
+  Description: -
+  Demand: unknown
+
+Floor price (lowest acceptable): £7.60
+Room to negotiate: no, priced to sell
+Bundle discounts: none
+
+Buyer: new member (0 reviews)
+
+Seller persona: Friendly, honest seller.
+
+Conversation so far:
+(no messages yet)
+
+Write the message.

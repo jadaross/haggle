@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.db.database import engine
-from app.routers import events, stats
+from app.routers import events, stats, v2
 
 logging.basicConfig(
     level=settings.log_level,
@@ -34,12 +34,13 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT"],
     allow_headers=["*"],
 )
 
 app.include_router(events.router)
 app.include_router(stats.router)
+app.include_router(v2.router)
 
 
 @app.exception_handler(Exception)

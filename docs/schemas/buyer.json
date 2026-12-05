@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "haggle/buyer.json",
+  "additionalProperties": false,
+  "description": "Normalised user who favourited / messages (extension lib/buyers.js). Missing data is null.",
+  "properties": {
+    "id": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^\\d+$",
+      "title": "Id",
+      "type": "string"
+    },
+    "login": {
+      "anyOf": [
+        {
+          "maxLength": 100,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Login"
+    },
+    "feedbackCount": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Feedbackcount"
+    },
+    "feedbackRating": {
+      "anyOf": [
+        {
+          "maximum": 5,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Feedbackrating"
+    },
+    "itemCount": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Itemcount"
+    },
+    "city": {
+      "anyOf": [
+        {
+          "maxLength": 100,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "City"
+    },
+    "lastLoggedInAt": {
+      "anyOf": [
+        {
+          "maxLength": 40,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Lastloggedinat"
+    },
+    "isPastBuyer": {
+      "title": "Ispastbuyer",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "login",
+    "feedbackCount",
+    "feedbackRating",
+    "itemCount",
+    "city",
+    "lastLoggedInAt",
+    "isPastBuyer"
+  ],
+  "title": "Buyer",
+  "type": "object"
+}
