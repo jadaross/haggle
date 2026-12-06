@@ -199,7 +199,11 @@ export async function runUnreserve(ctx) {
     },
     { approved: true },
   );
-  if (res.status === "blocked" && res.retryAfterMs != null) await ctx.reschedule?.(Date.now() + res.retryAfterMs + jitter(60_000, 600_000));
+  if (res.status === "blocked" && res.reason !== "duplicate" && res.reason !== "mode_off") {
+    // Quiet hours / budgets say when; you being away (presence) or the kill switch don't: try again in about an hour.
+    const wait = res.retryAfterMs != null ? res.retryAfterMs + jitter(60_000, 600_000) : jitter(50 * 60_000, 70 * 60_000);
+    await ctx.reschedule?.(Date.now() + wait);
+  }
   return { status: res.status, reason: res.reason };
 }
 

@@ -90,8 +90,42 @@ describe("Inbox tab", () => {
     slider.value = "19";
     slider.dispatchEvent(new m.w.Event("input", { bubbles: true }));
     expect(m.$("[data-offer-display]").textContent).toBe("£19");
+    expect(m.$('[data-action="send-reply-offer"]').textContent).toBe("Counter + send");
+    expect(m.$('[data-action="send-reply"]').textContent).toBe("Send text only");
     await m.click('[data-action="send-reply-offer"]');
-    expect(m.sent.find((x) => x.type === "SEND_REPLY")).toEqual({ type: "SEND_REPLY", convId: C2, text: "Could do £18?", offerPrice: 19 });
+    expect(m.sent.find((x) => x.type === "SEND_REPLY")).toEqual({ type: "SEND_REPLY", convId: C2, text: "Could do £18?", withOffer: true, offerPrice: 19 });
+  });
+
+  it("offer buttons follow the action: accept a buyer request (no slider), decline, reserve; none once the offer step is done", async () => {
+    const make = (over) => (msg) => {
+      if (msg.type !== "GET_CONVERSATION") return { ok: true };
+      const c = conv(C2);
+      c.draft = { ...c.draft, ...over };
+      return c;
+    };
+    const req = { direction: "buyer", price: 19, offerRequestId: "880001" };
+    const cases = [
+      [{ action: "accept_offer", offerPrice: 19, openOffer: req }, "Accept + send", false],
+      [{ action: "decline_offer", offerPrice: null, openOffer: req }, "Decline + send", false],
+      [{ action: "reserve", offerPrice: null }, "Reserve + send", false],
+      [{ action: "decline_offer", offerPrice: null, openOffer: null }, null, false], // text-only price: nothing to decline
+      [{ action: "counter_offer", offerDone: true, offerResult: { status: "executed" } }, null, false],
+    ];
+    for (const [over, label, slider] of cases) {
+      const m = mountSidebar(snap(), { respond: make(over) });
+      await m.openTab("inbox");
+      await m.click(`.conv-row[data-conv="${C2}"]`);
+      expect(m.$('[data-action="send-reply-offer"]')?.textContent ?? null).toBe(label);
+      expect(!!m.$("[data-offer-slider]")).toBe(slider);
+      if (over.offerDone) expect(m.$("[data-offer-done]").textContent).toContain("Offer step done");
+      if (label) {
+        await m.click('[data-action="send-reply-offer"]');
+        const sent = m.sent.find((x) => x.type === "SEND_REPLY");
+        expect(sent.withOffer).toBe(true);
+        expect("offerPrice" in sent).toBe(false);
+      }
+      closeAll();
+    }
   });
 
   it("a refused send stays in the drawer with the reason", async () => {

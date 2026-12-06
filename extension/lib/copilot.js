@@ -374,8 +374,8 @@ export async function sendDraft(convId, { text = null, approved = false, offerPr
       return { ok: false, error: o?.error || "offer_failed" };
     }
     if (!o.dryRun && !o.skipped) {
-      // The text follows 20–60 s later as its own message.reply action.
-      const when = Date.now() + jitter(20_000, 60_000);
+      // The text follows 35–60 s later as its own message.reply action (the guard's global gap is 30 s).
+      const when = Date.now() + jitter(35_000, 60_000);
       await putDraft(convId, {
         state: "scheduled", sendAt: when, reason: "after_offer", offerDone: true, offerResult: o,
         pendingText: finalText, pendingApproved: approved, error: null,
@@ -402,7 +402,8 @@ export async function sendDraft(convId, { text = null, approved = false, offerPr
         return { messageId: sent.id };
       },
     },
-    { approved },
+    // The text after a dry-run offer is only logged too: it talks about an offer that was never made.
+    { approved, dryRun: !!(await getDraft(convId))?.offerResult?.dryRun },
   );
 
   switch (res.status) {

@@ -141,7 +141,7 @@
     ctx.render();
     const res = await ctx.send({ type: "GET_ITEM_FACTS", itemId });
     ctx.ui.itemFacts[itemId] = res?.ok
-      ? { facts: res.facts, item: res.item }
+      ? { facts: res.facts, item: res.item, override: res.override || null, defaults: res.defaults || null }
       : { ...prev, loading: false, error: `Couldn't load facts: ${res?.error || "no response"}` };
     ctx.render();
   }

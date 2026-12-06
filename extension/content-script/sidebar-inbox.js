@@ -18,7 +18,23 @@
   const V = H.views;
   const esc = U.esc;
   const A = (H.extraActions = H.extraActions || {});
-  const OFFER_ACTIONS = new Set(["reply_and_offer", "accept_offer", "counter_offer"]);
+  // H1-05: the Vinted step that goes with each action (offer first, the text 20–60 s later).
+  const STEP_LABEL = {
+    reply_and_offer: "Send + offer",
+    counter_offer: "Counter + send",
+    accept_offer: "Accept + send",
+    decline_offer: "Decline + send",
+    reserve: "Reserve + send",
+  };
+  /** Does this draft have a Vinted step, and does the seller pick its price (slider)? */
+  function stepOf(d) {
+    if (!d || !STEP_LABEL[d.action] || d.offerDone) return null;
+    const request = d.openOffer?.direction === "buyer" && d.openOffer.offerRequestId;
+    if (d.action === "decline_offer" && !request) return null; // a price only written in text: nothing to decline on Vinted
+    const priced = d.action === "reply_and_offer" || d.action === "counter_offer" || (d.action === "accept_offer" && !request);
+    if (priced && d.offerPrice == null) return null;
+    return { label: STEP_LABEL[d.action], priced };
+  }
   (H.extraCss = H.extraCss || []).push(`
       .conv-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px 8px; margin: 0 -8px; border-bottom: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
       .conv-row:last-child { border-bottom: 0; }
@@ -106,7 +122,8 @@
     const factLabel = (k) => U.words(labels[k] || k.replace(/^measurements\./, "").replace(/_cm$/, ""));
     const missing = d?.missingFacts || [];
     const factRows = (c.facts || []).map((f) => `<div class="fact-label">${esc(factLabel(f.question_key))}: <span class="muted">${esc(f.answer)}</span></div>`).join("");
-    const isOffer = d && OFFER_ACTIONS.has(d.action) && d.offerPrice != null;
+    const step = stepOf(d);
+    const isOffer = !!step?.priced;
     const lo = d ? Math.max(d.floorPrice ?? 0, d.minPrice ?? 0) : 0;
     const hi = d ? Math.min(d.listPrice ?? Infinity, d.maxPrice ?? Infinity) : 0;
     const offerVal = ui.offerPrices?.[id] ?? d?.offerPrice;
@@ -137,9 +154,10 @@
           <input id="haggle-offer-price" class="settings-range" type="range" data-offer-slider min="${lo}" max="${hi}" step="0.5" value="${Number(offerVal)}" aria-label="Offer price">
           <div class="item-sub">Between your floor ${esc(U.money(lo))} and ${esc(U.money(hi))}</div>
         </div>` : ""}
+        ${d?.offerDone ? `<div class="item-sub" data-offer-done>${d.offerResult?.dryRun ? "Offer step logged (dry run)." : "Offer step done on Vinted."} The text is next.</div>` : ""}
         <div class="drawer-actions">
-          <button class="btn btn-primary" data-action="send-reply"${canSend ? "" : " disabled"}>Send</button>
-          ${isOffer && c.transactionId ? `<button class="btn btn-outline" data-action="send-reply-offer"${canSend ? "" : " disabled"}>Send + offer</button>` : ""}
+          ${step && c.transactionId ? `<button class="btn btn-primary" data-action="send-reply-offer"${canSend ? "" : " disabled"}>${esc(step.label)}</button>` : ""}
+          <button class="btn ${step && c.transactionId ? "btn-outline" : "btn-primary"}" data-action="send-reply"${canSend ? "" : " disabled"}>${step && c.transactionId ? "Send text only" : "Send"}</button>
           <button class="btn btn-outline" data-action="regenerate">Regenerate</button>
           <button class="btn btn-text" data-action="open-in-vinted">Open in Vinted</button>
           <button class="btn btn-text" data-action="dismiss-draft"${d && !["sent", "dismissed"].includes(d.state) ? "" : " disabled"}>Dismiss</button>
@@ -177,7 +195,11 @@
     if (!id) return;
     const text = ctx.q("[data-reply-text]")?.value ?? "";
     const msg = { type: "SEND_REPLY", convId: id, text };
-    if (withOffer) msg.offerPrice = Number(ctx.q("[data-offer-slider]")?.value);
+    if (withOffer) {
+      msg.withOffer = true;
+      const slider = ctx.q("[data-offer-slider]");
+      if (slider) msg.offerPrice = Number(slider.value);
+    }
     ctx.ui.errors[`conv:${id}`] = "";
     const res = await ctx.send(msg);
     if (res?.ok) {

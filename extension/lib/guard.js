@@ -341,14 +341,14 @@ function validate(action) {
  * Run a write. opts.approved=true is used when the user approved a queued
  * action: it skips only the approve→queue step. Kill switch, breaker, quiet
  * hours, presence and budgets still apply; "off" still blocks and "dry_run"
- * still only logs.
+ * still only logs. opts.dryRun=true forces a log-only run.
  */
 export async function run(action, opts = {}) {
   validate(action);
   return locked(() => decideAndRun(action, opts));
 }
 
-async function decideAndRun(action, { approved = false } = {}) {
+async function decideAndRun(action, { approved = false, dryRun = false } = {}) {
   const ts = now();
   const cfg = await getSyncConfig();
   const state = await getState();
@@ -380,7 +380,8 @@ async function decideAndRun(action, { approved = false } = {}) {
   const mode = cfg.modes[modeType];
   if (mode === "off") return finish("blocked", "mode_off");
   // dry_run always wins, even over a user approval: nothing leaves in dry-run.
-  if (mode === "dry_run") return finish("dry_run", null);
+  // opts.dryRun: a step that depends on one that was only logged (e.g. the text after a dry-run offer).
+  if (mode === "dry_run" || dryRun) return finish("dry_run", null);
   if (!approved) {
     if (mode === "approve") {
       if (state.executedKeys[action.key]) return finish("blocked", "duplicate");

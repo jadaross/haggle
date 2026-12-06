@@ -53,6 +53,7 @@
         "content-script/sidebar-views.js",
         "content-script/sidebar-facts.js",
         "content-script/sidebar-inbox.js",
+        "content-script/sidebar-offers.js",
         "content-script/sidebar.js"
       ],
       "run_at": "document_idle"
