@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 def _vinted_id():
@@ -126,6 +126,25 @@ class DraftRequest(BaseModel):
     buyer: Buyer
     conversation: ConversationIn | None = None
     seller: SellerConfig
+    # H1-06
+    variant: Literal["opener", "offer_note", "bundle_opener"] = Field(
+        default="opener",
+        description="opener (v2_opening) · offer_note (v2_offer_note: the note with a ladder offer, needs offer_price) · "
+        "bundle_opener (v2_bundle_opener: several favourited items, needs items)",
+    )
+    offer_price: float | None = Field(default=None, gt=0, le=100000, description="offer_note: the offer just sent, in pounds")
+    items: list[Item] | None = Field(default=None, max_length=10, description="bundle_opener: every favourited item (item = the dearest)")
+    suggestions: list[Item] | None = Field(
+        default=None, max_length=2, description="opener: other active items in the same size the message may mention (cross-sell)"
+    )
+
+    @model_validator(mode="after")
+    def _variant_fields(self):
+        if self.variant == "offer_note" and self.offer_price is None:
+            raise ValueError("offer_note needs offer_price")
+        if self.variant == "bundle_opener" and len(self.items or []) < 2:
+            raise ValueError("bundle_opener needs at least 2 items")
+        return self
 
 
 class DraftResponse(BaseModel):

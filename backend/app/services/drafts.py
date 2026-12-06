@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.models import ApiKey, Buyer as BuyerRow, Item as ItemRow, Lead
-from app.prompts import v2_opening
+from app.prompts import v2_bundle_opener, v2_offer_note, v2_opening
 from app.schemas.v2 import Buyer, BundleTier, DraftRequest, Item
 from app.services import claude_service, rate_limiter
 from app.services.event_processor import ProcessingError
@@ -108,6 +108,28 @@ def check_draft(
     if implied is not None and implied >= item.price - eps:
         implied = None  # "still £30" is not a discount
     return CheckResult(True, None, "", implied)
+
+
+def check_bundle(data: dict, *, items: list[Item], bundle_tiers: list[BundleTier] | None) -> CheckResult:
+    """Bundle opener (H1-06): only listed prices and the configured bundle percentages may appear."""
+    text = tidy(str(data.get("message_text") or ""))
+    if not text:
+        return CheckResult(False, "content_violation", "empty message", None)
+    for pat in _CONTACT_PATTERNS:
+        if pat.search(text):
+            return CheckResult(False, "content_violation", "contact details, links or platform names", None)
+    eps = 0.005
+    listed = [i.price for i in items]
+    for pat in _MONEY_PATTERNS:
+        for m in pat.finditer(text):
+            n = float(m.group(1).replace(",", "."))
+            if m.group(2) or not any(abs(n - p) < eps for p in listed):
+                return CheckResult(False, "floor_violation", f"names £{n:.2f}, which isn't a listed price", None)
+    pcts = {t.discount_pct for t in (bundle_tiers or [])}
+    for m in re.finditer(r"\b(\d{1,2}(?:\.\d)?)\s*%", text):
+        if float(m.group(1)) not in pcts:
+            return CheckResult(False, "floor_violation", f"names {m.group(1)}%, which isn't a bundle tier", None)
+    return CheckResult(True, None, "", None)
 
 
 # ── Persistence helpers ──────────────────────────────────────────────────────
@@ -252,14 +274,41 @@ async def draft_for_lead(db: AsyncSession, api_key: ApiKey, req: DraftRequest) -
     tiers = seller.bundle_tiers if seller.bundle_tiers is not None else [BundleTier(**t) for t in api_key.bundle_tiers or []]
     persona = seller.persona or api_key.seller_persona
     floor = v2_opening.floor_price(req.item.price, seller.floor_pct)
-    base_prompt = v2_opening.build_user_prompt(
-        item=req.item,
-        buyer=req.buyer,
-        floor_pct=seller.floor_pct,
-        persona=persona,
-        bundle_tiers=tiers,
-        messages=req.conversation.messages if req.conversation else None,
-    )
+    messages = req.conversation.messages if req.conversation else None
+    variant = req.variant
+    if variant == "offer_note":
+        # The extension clamps the ladder's offer; a price outside [floor, list] is never written about.
+        if req.offer_price < floor - 0.005 or req.offer_price > req.item.price + 0.005:
+            lead.state, lead.reason = "draft_rejected", "floor_violation"
+            await db.commit()
+            raise ProcessingError("floor_violation", f"Offer £{req.offer_price:.2f} is outside £{floor:.2f}–£{req.item.price:.2f}.", status_code=422)
+        mod = v2_offer_note
+        system, schema, version = mod.SYSTEM, mod.OUTPUT_SCHEMA, mod.VERSION
+        base_prompt = mod.build_user_prompt(item=req.item, offer_price=req.offer_price, persona=persona, messages=messages)
+        retry = lambda reason: mod.retry_feedback(reason, req.offer_price)  # noqa: E731
+        check_fn = lambda data: check_draft(data, item=req.item, floor=req.offer_price, bundle_tiers=None)  # noqa: E731
+    elif variant == "bundle_opener":
+        items = sorted(req.items or [], key=lambda i: -i.price)
+        await upsert_items(db, key_hash, items)
+        mod = v2_bundle_opener
+        system, schema, version = mod.SYSTEM, mod.OUTPUT_SCHEMA, mod.VERSION
+        base_prompt = mod.build_user_prompt(items=items, buyer=req.buyer, persona=persona, bundle_tiers=tiers)
+        retry = mod.retry_feedback  # noqa: E731
+        check_fn = lambda data: check_bundle(data, items=items, bundle_tiers=tiers)  # noqa: E731
+    else:
+        system, schema = v2_opening.SYSTEM, v2_opening.OUTPUT_SCHEMA
+        version = v2_opening.VERSION_CROSS_SELL if req.suggestions else v2_opening.VERSION
+        base_prompt = v2_opening.build_user_prompt(
+            item=req.item,
+            buyer=req.buyer,
+            floor_pct=seller.floor_pct,
+            persona=persona,
+            bundle_tiers=tiers,
+            messages=messages,
+            suggestions=req.suggestions,
+        )
+        retry = lambda reason: v2_opening.retry_feedback(reason, floor)  # noqa: E731
+        check_fn = lambda data: check_draft(data, item=req.item, floor=floor, bundle_tiers=tiers)  # noqa: E731
 
     prompt = base_prompt
     check: CheckResult | None = None
@@ -269,20 +318,20 @@ async def draft_for_lead(db: AsyncSession, api_key: ApiKey, req: DraftRequest) -
         try:
             result = await asyncio.to_thread(
                 claude_service.generate_structured,
-                v2_opening.SYSTEM,
+                system,
                 prompt,
-                v2_opening.OUTPUT_SCHEMA,
+                schema,
                 model=settings.model_draft,
                 max_tokens=2048,
-                prompt_version=v2_opening.VERSION,
+                prompt_version=version,
             )
         except claude_service.StructuredGenerationError as e:
             await db.rollback()
             raise ProcessingError("generation_failed", e.kind, status_code=502) from e
-        check = check_draft(result.data, item=req.item, floor=floor, bundle_tiers=tiers)
+        check = check_fn(result.data)
         if check.ok:
             break
-        prompt = base_prompt + v2_opening.retry_feedback(check.reason or "", floor)
+        prompt = base_prompt + retry(check.reason or "")
 
     assert check is not None and result is not None
     if not check.ok:
@@ -295,7 +344,7 @@ async def draft_for_lead(db: AsyncSession, api_key: ApiKey, req: DraftRequest) -
         "message_text": tidy(str(result.data["message_text"])),
         "intended_discount_pct": round((req.item.price - implied) / req.item.price * 100, 1) if implied is not None else None,
         "reasoning": _reasoning(seller.floor_pct, floor, req.item, req.buyer, implied, attempts),
-        "prompt_version": v2_opening.VERSION,
+        "prompt_version": version,
         "model": result.model,
     }
     lead.draft, lead.state, lead.reason = draft, "drafted", None

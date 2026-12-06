@@ -12,6 +12,14 @@ from __future__ import annotations
 from app.schemas.v2 import BundleTier, Buyer, Item, Msg
 
 VERSION = "v2_opening"
+# H1-06: drafts that carry cross-sell suggestions get CROSS_SELL appended; they're recorded as this version.
+VERSION_CROSS_SELL = "v2_opening+xsell"
+
+CROSS_SELL = """
+
+Other items of yours in the same size: {suggestions}
+If it fits naturally, you may mention ONE of them in a few words (for example "also have a similar top in S if you're interested"). Don't name their prices. It's fine not to mention them.\
+"""
 
 DESCRIPTION_LIMIT = 600
 HISTORY_LIMIT = 10
@@ -136,6 +144,7 @@ def build_user_prompt(
     persona: str | None,
     bundle_tiers: list[BundleTier] | None,
     messages: list[Msg] | None,
+    suggestions: list[Item] | None = None,
 ) -> str:
     fp = floor_price(item.price, floor_pct)
     room_amount = item.price - fp
@@ -159,6 +168,12 @@ def build_user_prompt(
         buyer=describe_buyer(buyer),
         persona=_or_dash(persona) if persona else "Friendly, honest seller.",
         history=describe_history(messages),
+    ) + (CROSS_SELL.format(suggestions=describe_suggestions(suggestions)) if suggestions else "")
+
+
+def describe_suggestions(items: list[Item]) -> str:
+    return "; ".join(
+        f"{i.title.strip()}" + (f" ({i.brand.strip()})" if (i.brand or "").strip() else "") for i in items[:2]
     )
 
 
