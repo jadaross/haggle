@@ -11,6 +11,7 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 | H0-02 | ✅ done | see `git log --grep H0-02` | `lib/vinted-client.js`; legacy `fetchNotifications` is now a shim (B6, B10 fixed). Verified live read-only. |
 | H0-03 | ✅ done | see `git log --grep H0-03` | `lib/items.js` (wardrobe cache 15 min, JSON-LD detail 7 days, `item_unavailable`), `lib/buyers.js` (24 h), legacy `fetchItem`/`fetchUser` deleted, SW shim (`toLegacyItem`/`toLegacyUser`), `debugItem`/`debugBuyer`. B1 test flipped to passing. **Live check pending (user):** see below. |
 | H0-04 | ✅ done (writes unverified) | see `git log --grep H0-04` | `lib/messages.js` (normaliser for both shapes, `whoSpokeLast`, read-only `findConversation`, `getConversation`), `vintedWrites.openInquiry/sendReply/markRead` with `messagingApi` flag (default `legacy` until H0-08), `lib/vinted-api.js` deleted, SW migrated (B3, B4 fixed). |
+| H0-08 | ⏳ prep done, waiting on user | see `git log --grep H0-08` | `lib/debug-write.js` + `self.debugWrite` (refused unless sync `debugWrites: true`; bypasses mode, respects kill switch/breaker, trips on 403/429/DataDome), `vintedWrites.sendOffer`. User steps below. |
 | H0-07 | ✅ done | see `git log --grep H0-07` | Migration `0002_v2_core`, `/v2` router, shared schemas + `docs/schemas/*.json`, `v2_opening` structured prompt, floor/content guard, `generate_structured`, `/admin/api-keys`. Deployed 5 Dec: deploy log shows `0001 → 0002_v2_core`; `/v2/settings` 401s on a bad key (so the DB is reachable), OpenAPI lists `/v2/*` with `/events/favourite` deprecated. |
 
 ## How to run the tests
@@ -64,6 +65,15 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 
 ## Blocked / waiting on the user
 - ~~Render Postgres gone~~ **Resolved 5 Dec:** the April free DB had expired (host no longer resolved). With the user's OK a new free `haggle-db` (Postgres 16, `dpg-dca1d367bikc73fcu5b0-a`) was created; the user set `DATABASE_URL` to its internal URL. **It expires 4 Jan 2027.** Before then: upgrade it to a paid plan or move `DATABASE_URL` to a non-expiring Postgres, or the backend goes down again. The old data (including API keys) is lost; issue a new key with `POST /admin/api-keys`.
+- **User (H0-08 spike, ≈15 min, writes, you only):** reload the extension, open the SW console, then:
+  1. `await chrome.storage.sync.set({debugWrites:true})`
+  2. `await debugWrite("openInquiry", {itemId:"…", buyerId:"…"})`: note the response and whether the buyer sees an empty thread.
+  3. `await debugWrite("sendReply", {conversationId:"<uuid from 2>", text:"Hi! Still available if you're interested"})`
+  4. `await debugConversation("<uuid>", "main")`: your message should show with role `seller`.
+  5. `await debugWrite("sendOffer", {transactionId:"<tid from 2>", price:<within seller_options>})`
+  6. Optional: a friend makes an offer; run `debugConversation` again.
+  7. `await debugWrite("markRead", {conversationId:"<uuid>"})`
+  8. `await chrome.storage.sync.set({debugWrites:false})`, then paste the outputs here (ids/names can be redacted). Each call uses the gateway (`main`) API; pass `api:"legacy"` in the args to test the old one.
 - **User (H0-04 verification, read-only):** `await debugConversation("<uuid from your inbox URL>")` should show messages with the right `buyer`/`seller` roles (add `"main"` as a second argument to try the gateway read).
 - **User (H0-03 verification, read-only):** reload the extension, then in the SW console run `await debugItem("<one of your item ids>")` (should show the right price, brand, size and description) and `await debugBuyer("<a favouriter id>")` (should show a feedback count).
 - **User:** issue a new API key (the old one was in the deleted DB) and paste it into the popup.

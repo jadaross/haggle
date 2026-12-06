@@ -345,6 +345,18 @@ export const vintedWrites = {
     }
   },
 
+  /**
+   * Seller offer on a transaction (H0-08 step 4, H1-05). Guard type `offer.send`.
+   * `price` is major units; sent as a 2-dp string like the web app.
+   */
+  async sendOffer({ transactionId, price, currency = "GBP" }) {
+    const res = await request({
+      host: "core", method: "POST", path: `/transactions/${transactionId}/offers`,
+      body: { offer: { price: Number(price).toFixed(2), currency } },
+    });
+    return res?.offer || res;
+  },
+
   /** Mark a conversation read. Guard type `conversation.mark_read`. Main API only (no legacy equivalent). */
   async markRead(conversationId, { api } = {}) {
     if ((api || (await messagingApi())) !== "main") return { status: "unsupported" };

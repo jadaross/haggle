@@ -43,6 +43,7 @@ import { vinted, vintedWrites } from "../lib/vinted-client.js";
 import { findConversation, getConversation, rememberConversation, toPreviousMessages, whoSpokeLast } from "../lib/messages.js";
 import { getItem, toLegacyItem } from "../lib/items.js";
 import { getBuyer, toLegacyUser } from "../lib/buyers.js";
+import { debugWrite } from "../lib/debug-write.js";
 
 const POLL_ALARM = "haggle-poll";
 const POLL_INTERVAL_MINUTES = 10;
@@ -746,6 +747,8 @@ self.debugVinted = async (name, ...args) => {
 self.debugItem = (id) => getItem(id);
 // H0-04: normalised messages with roles, e.g. await debugConversation("<uuid from your inbox URL>").
 self.debugConversation = (id, api) => getConversation(id, { api });
+// H0-08 spike: one hand-run write, refused unless sync `debugWrites` is true.
+self.debugWrite = (name, args) => debugWrite(name, args);
 self.debugFindConversation = (itemId, buyerId) => findConversation({ itemId, buyerId });
 self.debugBuyer = (id) => getBuyer(id, { maxAgeMs: 0 });
 self.debugForceSend = () => handleDebugForceSend(false);

@@ -97,6 +97,7 @@ When working on the extension, these are exposed on `self` in the SW console (ch
 - `await debugItem("<itemId>")` / `await debugBuyer("<userId>")` — the normalised `Item` (`lib/items.js`: wardrobe + JSON-LD, cached) and `Buyer` (`lib/buyers.js`, fresh read).
 - `await debugConversation("<uuid>")` / `await debugFindConversation(itemId, buyerId)` — normalised messages with roles (`lib/messages.js`), and the read-only inbox lookup.
 - `await debugTripBreaker("test")` — trip the global circuit breaker (as if Vinted returned a 403) to check the notification, the popup banner and the reset.
+- `await debugWrite(name, args)` — H0-08 only: one hand-run write (`openInquiry | sendReply | sendOffer | markRead`), refused unless `chrome.storage.sync` `debugWrites` is `true`. Agents never run it.
 - `self.guard` — the guard itself, e.g. `await guard.getStatus()`.
 
 `chrome.runtime.sendMessage(...)` does NOT work from the SW console — the SW doesn't receive its own outbound messages. Always call the `self.debug*` helpers directly.
