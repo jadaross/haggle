@@ -86,6 +86,7 @@ Running log for the ticket run. Newest entries at the bottom of each section.
   - `seller_options` money fields are `{amount, currency_code}`.
 
 ## Blocked / waiting on the user
+**Run `scripts/manual-steps.sh`**: a terminal wizard that walks through every step below in order (results go to `~/.haggle-manual-steps`, outside the repo).
 - ~~Render Postgres gone~~ **Resolved 5 Dec:** the April free DB had expired (host no longer resolved). With the user's OK a new free `haggle-db` (Postgres 16, `dpg-dca1d367bikc73fcu5b0-a`) was created; the user set `DATABASE_URL` to its internal URL. **It expires 4 Jan 2027.** Before then: upgrade it to a paid plan or move `DATABASE_URL` to a non-expiring Postgres, or the backend goes down again. The old data (including API keys) is lost; issue a new key with `POST /admin/api-keys`.
 - **User (H0-05 soak):** reload the extension and leave it in dry-run (the default) for a day with a Vinted tab open. `await debugLeads()` in the SW console should show leads with real prices, and dry-run ones with `draft.text`; the Network tab should show no POST to vinted.co.uk. Then set `message.unsolicited` to `approve` (popup/settings) and approve one by hand.
 - **User (H0-08 spike, ≈15 min, writes, you only):** reload the extension, open the SW console, then:

@@ -6,7 +6,7 @@
 #
 # The secret is read from the clipboard and the new key is put back on the
 # clipboard. Neither is printed. Paste the key into the Haggle panel on Vinted:
-# ⚙ settings → limits → API key → Save limits.
+# Haggle button → Settings → API key → Save.
 set -euo pipefail
 
 API="${HAGGLE_API:-https://haggle-api.onrender.com}"
@@ -29,7 +29,7 @@ case "$code" in
     key="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["api_key"])' "$body")"
     printf '%s' "$key" | pbcopy
     echo "New API key created and copied to the clipboard (ends …${key: -4})."
-    echo "Paste it in the Haggle panel on Vinted: ⚙ settings → limits → API key → Save limits."
+    echo "Paste it in Haggle on Vinted: Haggle button → Settings → API key → Save."
     ;;
   401) echo "Rejected (401): that isn't the current HAGGLE_SECRET_KEY. Copy it again from Render." >&2; exit 1 ;;
   *) echo "Unexpected response ($code). Is the backend up? Try: curl $API/health" >&2; exit 1 ;;
