@@ -36,16 +36,11 @@ import {
   markSkipped,
   markSent,
 } from "../lib/deduplicator.js";
-import {
-  fetchNotifications,
-  startConversation,
-  sendMessage,
-  getConversationMessages,
-} from "../lib/vinted-api.js";
 import { alarmDelayMinutes, checkRateLimit } from "../lib/rate-limiter.js";
 import { postFavouriteEvent, confirmSent, RenderError } from "../lib/render-client.js";
 import { guard } from "../lib/guard.js";
-import { vinted } from "../lib/vinted-client.js";
+import { vinted, vintedWrites } from "../lib/vinted-client.js";
+import { findConversation, getConversation, rememberConversation, toPreviousMessages, whoSpokeLast } from "../lib/messages.js";
 import { getItem, toLegacyItem } from "../lib/items.js";
 import { getBuyer, toLegacyUser } from "../lib/buyers.js";
 
@@ -123,7 +118,7 @@ async function handlePollAlarm() {
 
   let notifications;
   try {
-    notifications = await fetchNotifications(session.token);
+    notifications = await vinted.allNotifications();
   } catch (err) {
     if (err.code === "no_vinted_tab" || err.kind === "no_tab") {
       console.warn("[Haggle] No Vinted tab open — skipping poll.");
@@ -223,12 +218,21 @@ async function processNewFavourite(notif, settings, session, index) {
   });
 
   // B4: never create a conversation at poll time (that is a Vinted write).
-  // H0-04 adds a read-only findConversation(); until then there's no history here.
-  const preConversationId = null;
-  const priorMessages = [];
+  // findConversation() only reads the inbox (H0-04).
+  let preConversationId = null;
+  let priorMessages = [];
+  try {
+    preConversationId = await findConversation({ itemId: String(item.id), buyerId: String(buyer.id) });
+    if (preConversationId) priorMessages = (await getConversation(preConversationId)).messages;
+  } catch (err) {
+    console.error("[Haggle] Failed to read the existing conversation:", err.message);
+    await markFailed(notifId, "conversation_read_error");
+    await updateLikeEventStatus(notifId, "skipped", "could not read the existing conversation");
+    return;
+  }
 
-  const isFollowup = priorMessages.length > 0;
-  const lastRole = priorMessages[priorMessages.length - 1]?.role;
+  const lastRole = whoSpokeLast(priorMessages);
+  const isFollowup = lastRole != null;
 
   // Don't double-message a buyer who hasn't replied yet
   if (lastRole === "seller") {
@@ -262,7 +266,7 @@ async function processNewFavourite(notif, settings, session, index) {
       photos: (item.photos || []).slice(0, 3).map((p) => p.url || p.full_size_url),
     },
     is_followup: isFollowup,
-    previous_messages: priorMessages,
+    previous_messages: toPreviousMessages(priorMessages).slice(-50),
   };
 
   let result;
@@ -383,8 +387,8 @@ async function handleSendAlarm(notifId) {
   let conversationId = item.vintedConversationId || null;
   if (conversationId) {
     try {
-      const raw = await getConversationMessages(session.token, conversationId);
-      const lastRole = lastMessageRole(raw, item.buyerId);
+      const conv = await getConversation(conversationId);
+      const lastRole = whoSpokeLast(conv.messages);
       if (lastRole) {
         const reason = lastRole === "seller" ? "you already messaged" : "buyer replied first";
         await markSkipped(notifId, lastRole === "seller" ? "seller_spoke_last" : "buyer_replied");
@@ -405,23 +409,6 @@ async function handleSendAlarm(notifId) {
   conversationId = outcome.conversationId;
   console.log(`[Haggle] Auto-sent message for item ${item.itemId} to buyer ${item.buyerId}.`);
   await broadcastToVintedTabs();
-}
-
-/**
- * Classify the most recent message in a Vinted conversation as "seller" or
- * "buyer" relative to the buyer we're messaging. Returns null on empty input.
- */
-function lastMessageRole(rawMessages, buyerId) {
-  const msgs = (rawMessages || [])
-    .map((m) => ({
-      role: String(m.user_id) === String(buyerId) ? "buyer" : "seller",
-      text: (m.body || m.entity?.body || "").trim(),
-      sent_at: m.created_at || null,
-    }))
-    .filter((m) => m.text);
-  if (msgs.length === 0) return null;
-  msgs.sort((a, b) => (a.sent_at || "").localeCompare(b.sent_at || ""));
-  return msgs[msgs.length - 1].role;
 }
 
 // ── Approve / skip / cancel handlers (from sidebar) ───────────────────────────
@@ -450,7 +437,6 @@ async function handleApprovePending(id, messageText) {
  */
 async function guardedSend(item, text, { approved = false } = {}) {
   const notifId = item.id;
-  const session = await getSession();
   let conversationId = item.vintedConversationId || null;
   const result = await guard.run(
     {
@@ -461,10 +447,15 @@ async function guardedSend(item, text, { approved = false } = {}) {
       source: { kind: "legacy_pending", id: notifId },
       execute: async () => {
         if (!conversationId) {
-          const conv = await startConversation(session.token, item.itemId, item.buyerId);
-          conversationId = String(conv.id);
+          const conv = await vintedWrites.openInquiry({ itemId: item.itemId, buyerId: item.buyerId });
+          conversationId = conv.conversationId;
+          await rememberConversation({ itemId: item.itemId, buyerId: item.buyerId }, conversationId);
         }
-        return sendMessage(session.token, conversationId, text);
+        const sent = await vintedWrites.sendReply({ conversationId, text });
+        if (sent.status === "needs_human") {
+          throw Object.assign(new Error("Vinted flagged personal data in the message; send it yourself"), { kind: "needs_human" });
+        }
+        return sent;
       },
     },
     { approved },
@@ -695,7 +686,7 @@ async function handleDebugForceSend(forceQueue) {
   const session = await getSession();
   if (!session.valid) return { ok: false, error: "session_invalid: " + session.reason };
 
-  const notifs = await fetchNotifications(session.token);
+  const notifs = await vinted.allNotifications();
   console.log("[Haggle debug] notifs sample:", notifs.slice(0, 3));
   const target =
     notifs.find((n) => n.entry_type === 20) ||
@@ -753,6 +744,9 @@ self.debugVinted = async (name, ...args) => {
 };
 // H0-03: normalised item / buyer, e.g. await debugItem("123"), await debugBuyer("456").
 self.debugItem = (id) => getItem(id);
+// H0-04: normalised messages with roles, e.g. await debugConversation("<uuid from your inbox URL>").
+self.debugConversation = (id, api) => getConversation(id, { api });
+self.debugFindConversation = (itemId, buyerId) => findConversation({ itemId, buyerId });
 self.debugBuyer = (id) => getBuyer(id, { maxAgeMs: 0 });
 self.debugForceSend = () => handleDebugForceSend(false);
 self.debugClear = async () => {

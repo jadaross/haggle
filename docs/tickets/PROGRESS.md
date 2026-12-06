@@ -10,6 +10,7 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 | H0-01 | ✅ done | see `git log --grep H0-01` | `lib/guard.js`, `lib/presence.js`, popup kill switch + breaker banner, static write test |
 | H0-02 | ✅ done | see `git log --grep H0-02` | `lib/vinted-client.js`; legacy `fetchNotifications` is now a shim (B6, B10 fixed). Verified live read-only. |
 | H0-03 | ✅ done | see `git log --grep H0-03` | `lib/items.js` (wardrobe cache 15 min, JSON-LD detail 7 days, `item_unavailable`), `lib/buyers.js` (24 h), legacy `fetchItem`/`fetchUser` deleted, SW shim (`toLegacyItem`/`toLegacyUser`), `debugItem`/`debugBuyer`. B1 test flipped to passing. **Live check pending (user):** see below. |
+| H0-04 | ✅ done (writes unverified) | see `git log --grep H0-04` | `lib/messages.js` (normaliser for both shapes, `whoSpokeLast`, read-only `findConversation`, `getConversation`), `vintedWrites.openInquiry/sendReply/markRead` with `messagingApi` flag (default `legacy` until H0-08), `lib/vinted-api.js` deleted, SW migrated (B3, B4 fixed). |
 | H0-07 | ✅ done | see `git log --grep H0-07` | Migration `0002_v2_core`, `/v2` router, shared schemas + `docs/schemas/*.json`, `v2_opening` structured prompt, floor/content guard, `generate_structured`, `/admin/api-keys`. Deployed 5 Dec: deploy log shows `0001 → 0002_v2_core`; `/v2/settings` 401s on a bad key (so the DB is reachable), OpenAPI lists `/v2/*` with `/events/favourite` deprecated. |
 
 ## How to run the tests
@@ -43,6 +44,12 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 - H0-03: `feedbackRating` comes only from `user_feedbacks/summary` (null when the summary is null); `feedbackCount` falls back to the user's `feedback_count`. `listedAt` uses `created_at_ts` or the first photo's `high_resolution.timestamp` when present, else null.
 - H0-03: extension-side schema validation of normalised Items/Buyers against `docs/schemas/*.json` now runs in `test/items.test.js` / `test/buyers.test.js` (small validator in `test/schema-check.js`).
 
+- H0-04: `messagingApi` lives in `chrome.storage.sync` and defaults to **`legacy`** (core `/api/v2/conversations` + `/replies {reply:{body}}`, the shape Haggle always sent with), since H0-08 hasn't run. Flip the default to `main` once H0-08 steps 1–3 pass. The flag also picks the read endpoint for UUIDs; numeric ids always read legacy.
+- H0-04: legacy has no mark-as-read endpoint, so `markRead` returns `{status:"unsupported"}` on that path.
+- H0-04: `role` is `system` for status/action messages even when they carry a sender id (the fixture's "Conversation started" has the buyer's). Photo-only messages get the text `[photo]`; system messages use their `title`.
+- H0-04: the Msg schema description says `lib/conversations.js`; the module is `lib/messages.js` as the ticket says. Fix the description in `app/schemas/v2.py` with the next backend change.
+- H0-04: the legacy pipeline now reads prior messages through `findConversation` + `getConversation`, so "you already messaged" skips and follow-ups work again; a failed read skips the lead (`conversation_read_error`) rather than guessing.
+
 ## New findings
 - **5 Dec 2026, H0-02 live read-only check** (own tab, keys/counts only; all ✅ in `vinted-api.md` updated):
   - Client headers work as-is on core and gateway; the trap had captured a CSRF on page load.
@@ -57,5 +64,6 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 
 ## Blocked / waiting on the user
 - ~~Render Postgres gone~~ **Resolved 5 Dec:** the April free DB had expired (host no longer resolved). With the user's OK a new free `haggle-db` (Postgres 16, `dpg-dca1d367bikc73fcu5b0-a`) was created; the user set `DATABASE_URL` to its internal URL. **It expires 4 Jan 2027.** Before then: upgrade it to a paid plan or move `DATABASE_URL` to a non-expiring Postgres, or the backend goes down again. The old data (including API keys) is lost; issue a new key with `POST /admin/api-keys`.
+- **User (H0-04 verification, read-only):** `await debugConversation("<uuid from your inbox URL>")` should show messages with the right `buyer`/`seller` roles (add `"main"` as a second argument to try the gateway read).
 - **User (H0-03 verification, read-only):** reload the extension, then in the SW console run `await debugItem("<one of your item ids>")` (should show the right price, brand, size and description) and `await debugBuyer("<a favouriter id>")` (should show a feedback count).
 - **User:** issue a new API key (the old one was in the deleted DB) and paste it into the popup.

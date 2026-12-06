@@ -286,4 +286,69 @@ export const vinted = {
 
 // ── Writes (each used ONLY inside guard.run; added by H0-04, H1-05, H2-01) ───
 
-export const vintedWrites = {};
+/**
+ * Which messaging implementation writes use (H0-04). "legacy" (core
+ * /api/v2/conversations, the shape Haggle has always sent with) until H0-08
+ * proves "main" (gateway /messaging/main/*) works live.
+ */
+export const MESSAGING_API_DEFAULT = "legacy";
+export async function messagingApi() {
+  const { messagingApi: v } = await chrome.storage.sync.get({ messagingApi: MESSAGING_API_DEFAULT });
+  return v === "main" ? "main" : "legacy";
+}
+
+const PERSONAL_DATA = /personal[ _-]?data|personal_data_sharing/i;
+
+export const vintedWrites = {
+  /**
+   * Open a conversation with a favouriter about one item. Guard type
+   * `conversation.open` (or `conversation.open+message`). → { conversationId, transactionId }
+   */
+  async openInquiry({ itemId, buyerId }, { api } = {}) {
+    if ((api || (await messagingApi())) === "main") {
+      const res = await request({
+        host: "gw", method: "POST", path: "/messaging/main/inquiries",
+        body: { item_ids: [Number(itemId)], receiver_id: Number(buyerId) },
+      });
+      return { conversationId: String(res.conversation_id), transactionId: res.transaction_id != null ? String(res.transaction_id) : null };
+    }
+    const res = await request({
+      host: "core", method: "POST", path: "/conversations",
+      body: { initiator: "seller_enters_notification", item_id: String(itemId), opposite_user_id: String(buyerId) },
+    });
+    const c = res.conversation || res;
+    const tid = c.transaction?.id ?? c.transaction_id ?? null;
+    return { conversationId: String(c.id), transactionId: tid != null ? String(tid) : null };
+  },
+
+  /**
+   * Send a text message. Guard type `message.unsolicited` or `message.reply`
+   * (the caller decides). If Vinted flags personal-data sharing we never retry
+   * with the check skipped: → { status: "needs_human" }. Otherwise { status: "sent", id, readAfterWriteToken }.
+   */
+  async sendReply({ conversationId, text }, { api } = {}) {
+    const main = (api || (await messagingApi())) === "main";
+    const spec = main
+      ? { host: "gw", method: "POST", path: `/messaging/main/conversations/${conversationId}/replies`,
+          body: { content: text, photo_temp_uuids: [], is_personal_data_sharing_check_skipped: false } }
+      : { host: "core", method: "POST", path: `/conversations/${conversationId}/replies`,
+          body: { reply: { body: text, photo_temp_uuids: null, is_personal_data_sharing_check_skipped: false } } };
+    try {
+      const res = await request(spec);
+      const msg = res?.reply || res?.message || res || {};
+      return { status: "sent", id: msg.id != null ? String(msg.id) : null, readAfterWriteToken: res?.read_after_write_token ?? null };
+    } catch (err) {
+      if (err instanceof VintedError && err.kind === "bad_request" && PERSONAL_DATA.test(JSON.stringify(err.body || "") + (err.message || ""))) {
+        return { status: "needs_human", reason: "personal_data_sharing" };
+      }
+      throw err;
+    }
+  },
+
+  /** Mark a conversation read. Guard type `conversation.mark_read`. Main API only (no legacy equivalent). */
+  async markRead(conversationId, { api } = {}) {
+    if ((api || (await messagingApi())) !== "main") return { status: "unsupported" };
+    await request({ host: "gw", method: "POST", path: `/messaging/main/conversations/${conversationId}/mark_as_read` });
+    return { status: "ok" };
+  },
+};

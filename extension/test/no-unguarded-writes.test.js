@@ -14,8 +14,8 @@ import { describe, expect, it } from "vitest";
 const ROOT = new URL("..", import.meta.url).pathname;
 const EXEMPT = new Set(["lib/vinted-client.js", "lib/guard.js"]);
 const BACKEND_CLIENTS = new Set(["lib/render-client.js", "lib/backend-client.js"]);
-// Legacy module, removed by H0-03/H0-04. Delete it from this list when the file goes.
-const LEGACY_ALLOW = new Set(["lib/vinted-api.js"]);
+// Legacy modules allowed to hold write literals. lib/vinted-api.js was deleted by H0-04.
+const LEGACY_ALLOW = new Set();
 
 const WRITE_METHOD = /["']?method["']?\s*:\s*["'](POST|PUT|DELETE|PATCH)["']/i;
 const WRITE_CALL = /\.(post|put|patch)\s*\(/;
