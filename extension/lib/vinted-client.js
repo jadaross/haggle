@@ -308,7 +308,7 @@ export const vintedWrites = {
     if ((api || (await messagingApi())) === "main") {
       const res = await request({
         host: "gw", method: "POST", path: "/messaging/main/inquiries",
-        body: { item_ids: [Number(itemId)], receiver_id: Number(buyerId) },
+        body: { item_ids: [String(itemId)], receiver_id: String(buyerId) }, // strings: a number → 400 INVALID_INPUT (H0-08, 6 Dec)
       });
       return { conversationId: String(res.conversation_id), transactionId: res.transaction_id != null ? String(res.transaction_id) : null };
     }

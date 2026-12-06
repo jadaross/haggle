@@ -162,7 +162,7 @@ Params: `next_cursor`, `next_cursor_temp` (both from the previous page's `pagina
 `pagination` was `{has_next:false, has_prev:false}` on every thread seen; message paging params are still unknown.
 
 ### 4.3 `POST /messaging/main/inquiries` 📦: open a conversation
-`{ "item_ids": [<itemId>], "receiver_id": <buyerId> }` → `{ conversation_id, transaction_id }`
+`{ "item_ids": ["<itemId>"], "receiver_id": "<buyerId>" }` (both **strings**: the SPA passes the URL params through unchanged; numbers get `400 INVALID_INPUT`, seen live 6 Dec) → `{ conversation_id, transaction_id }`
 
 ### 4.4 `POST /messaging/main/conversations/{uuid}/replies` 📦: send
 `{ "content": "…", "photo_temp_uuids": [], "is_personal_data_sharing_check_skipped": false }` → `{ id, …, read_after_write_token? }`. If the server flags personal-data sharing, it errors, and the SPA asks the user and resends with `true`. Photos: `POST gw…/images/v1/images` (multipart `stream`, `photo_type`) first.

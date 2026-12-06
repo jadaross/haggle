@@ -154,7 +154,7 @@ describe("write wrappers: both messagingApi paths", () => {
     expect(await vintedWrites.sendReply({ conversationId: "uuid-new", text: "Hi" }, { api: "main" })).toEqual({ status: "sent", id: "m-9", readAfterWriteToken: "raw" });
     expect(await vintedWrites.markRead("uuid-new", { api: "main" })).toEqual({ status: "ok" });
     const [inq, rep, read] = fakeVinted.writes();
-    expect(inq.body).toEqual({ item_ids: [9000001], receiver_id: 7000001 });
+    expect(inq.body).toEqual({ item_ids: ["9000001"], receiver_id: "7000001" });
     expect(inq.headers).toMatchObject({ platform: "web", "x-next-app": "marketplace-web", "content-type": "application/json" });
     expect(rep.body).toEqual({ content: "Hi", photo_temp_uuids: [], is_personal_data_sharing_check_skipped: false });
     expect(read.path).toBe("/messaging/main/conversations/uuid-new/mark_as_read");
