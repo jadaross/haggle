@@ -212,10 +212,12 @@ class Offer(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     api_key_hash: Mapped[str] = mapped_column(Text, nullable=False, index=True)
-    transaction_id: Mapped[str] = mapped_column(Text, nullable=False)
+    transaction_id: Mapped[str | None] = mapped_column(Text)
+    conversation_id: Mapped[str | None] = mapped_column(Text)  # 0004
     direction: Mapped[str] = mapped_column(Text, nullable=False)  # seller / buyer
+    action: Mapped[str | None] = mapped_column(Text)  # next-action that planned it (0004)
     price_minor: Mapped[int] = mapped_column(Integer, nullable=False)
-    status: Mapped[str] = mapped_column(Text, nullable=False)  # sent / accepted / rejected / countered / expired
+    status: Mapped[str] = mapped_column(Text, nullable=False)  # planned / sent / accepted / rejected / countered / expired
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 

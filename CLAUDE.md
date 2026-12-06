@@ -26,6 +26,9 @@ pytest
 # Run a single test file
 pytest tests/path/to/test_file.py
 
+# Live next-action eval against the real models (opt-in, costs a few pence)
+TEST_ANTHROPIC_API_KEY=sk-... pytest -m live_llm -s tests/evals
+
 # Regenerate docs/schemas/*.json after changing app/schemas/v2.py
 python scripts/export_schemas.py
 
@@ -128,7 +131,7 @@ All v2 tables are keyed by `api_key_hash`; money is integer minor units (pence).
 | `buyers` | Normalised buyers (feedback count/rating, item count, `is_past_buyer`) |
 | `conversations` | One per Vinted conversation; `state` ∈ opened/replied/negotiating/reserved/sold/lost/dormant |
 | `messages_log` | Every message in/out; `generated_by` human/haggle, `prompt_version` |
-| `offers` | Offers on a transaction (seller/buyer; sent/accepted/rejected/countered/expired) |
+| `offers` | Offers on a transaction or conversation (seller/buyer; planned/sent/accepted/rejected/countered/expired; `action` = the next-action that planned it) |
 | `item_facts` | Answers to buyer questions per item (seller/description/inferred), H1-03 |
 | `price_changes` | Planned and executed price changes (planned/dry_run/executed/reverted), H2 |
 | `actions_audit` | Mirror of the extension guard's audit log (`/v2/audit`, deduped on entry id) |
@@ -145,25 +148,27 @@ All v2 tables are keyed by `api_key_hash`; money is integer minor units (pence).
 - `POST /v2/leads/draft`: `{lead_id, item: Item, buyer: Buyer, conversation: {messages: Msg[]}|null, seller: {floor_pct, persona, bundle_tiers?}}` → `{message_text, intended_discount_pct, reasoning, prompt_version, model}`. Idempotent on `lead_id`; enforces min(per-key daily_limit, `HARD_DAILY_CAP`) (429). The draft is checked for prices below the floor and for contact details, links or platform names; one regeneration, then `422 floor_violation | content_violation`. Claude failures (refusal, API error, bad JSON twice) → `502 generation_failed`.
 - `POST /v2/items/upsert`, `POST /v2/buyers/upsert` (batches ≤ 500), `POST /v2/audit` (guard entries), `GET|PUT /v2/settings` (partial PUT).
 - `POST /v2/conversations/upsert` (≤ 200, camelCase `ConversationUpsert`; a lead link once set is kept) and `POST /v2/messages/append` (`Msg[]` ≤ 500; buyer/seller text and offers only, deduped on the Vinted message id) — H1-01, migration `0003_inbox`.
-- `Item`, `Buyer`, `Msg` (`app/schemas/v2.py`) are the extension's normalised models, camelCase, unknown fields rejected. After changing one run `python scripts/export_schemas.py` (writes `docs/schemas/*.json`; a test fails while they're stale).
+- `POST /v2/conversations/{id}/next-action` (H1-02): `{item, buyer, messages: Msg[], facts: [{question_key, answer}], seller: {floor_pct, auto_accept_pct=95, persona?, bundle_tiers?, max_concessions=3, round_to=0.5}, offer_bounds?: {min_price, max_price}, open_offer?: {direction, price, offer_request_id?}, transaction_id?}` → `{intent, sub_intents, action, reply_text, offer_price, missing_facts, needs_human, human_reason, confidence, reasoning, prompt_version, model, draft_id}`. Classify (Haiku, `v1_classify`) → **deterministic policy** (`app/services/negotiation_policy.py`: every price in [max(list × floor_pct, offer_bounds.min), min(list, offer_bounds.max)], never a model's number; buyer prices come from `open_offer` or are parsed from the buyer's text) → reply (Sonnet, `v1_reply`) → validator (only the list price and `offer_price` may appear, no contact details/links/platform names/dashes; one regeneration, then `needs_human`). Offers and `reserve` need `transaction_id`; without one the price goes in a plain `reply`. The reply is stored in `messages_log` (out, `haggle`, unsent) and offers as `offers.status = planned`; nothing is marked sent. Fact keys are a fixed vocabulary (`app/prompts/fact_keys.py` → `docs/schemas/fact_keys.json`).
+- `Item`, `Buyer`, `Msg` (`app/schemas/v2.py`) are the extension's normalised models, camelCase, unknown fields rejected. After changing one (or `fact_keys.py`) run `python scripts/export_schemas.py` (writes `docs/schemas/*.json`; a test fails while they're stale).
 - `/events/favourite` is deprecated (one release, old extension only).
 - `POST /admin/api-keys` (header `X-Admin-Secret: $HAGGLE_SECRET_KEY`, hidden from OpenAPI) issues a new API key and returns the raw key once. Use it after a database reset; Render's free Postgres accepts no external connections.
 
 ### Models
 
-`config.py`: `model_draft = "claude-sonnet-5-5"` (drafting, effort `low`), `model_classify = "claude-haiku-5-5"` (H1-02). v1 keeps `claude_model`. `claude_service.generate_structured()` uses structured outputs (`output_config.format` json_schema), retries once on unparseable JSON, sends Sonnet/Opus calls with the server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`), and raises `StructuredGenerationError(kind)` on refusal or API error. The SDK is pinned to `anthropic>=2.17,<3` (what Render installs). Buyer usernames are never sent to Claude.
+`config.py`: `model_draft = "claude-sonnet-5-5"` (drafting, effort `low`), `model_classify = "claude-haiku-5-5"` (H1-02 classifier, effort `low`). v1 keeps `claude_model`. `claude_service.generate_structured()` uses structured outputs (`output_config.format` json_schema), retries once on unparseable JSON, sends Sonnet/Opus calls with the server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`), and raises `StructuredGenerationError(kind)` on refusal or API error. The SDK is pinned to `anthropic>=2.17,<3` (what Render installs). Buyer usernames are never sent to Claude.
 
 ### Backend module layout
 
 - `app/routers/` — route handlers: `v2.py` (current), `events.py` (deprecated v1), `stats.py`
 - `app/schemas/v2.py` — the shared contract (`Item`, `Buyer`, `Msg`) and v2 request/response models
 - `app/services/drafts.py` — the `/v2/leads/draft` pipeline, floor and content checks, item/buyer upserts
+- `app/services/next_action.py` + `negotiation_policy.py` — the next-action pipeline and the pure, property-tested price policy (H1-02; H1-05 reuses the policy)
 - `app/services/claude_service.py` — Anthropic SDK wrapper: `generate_structured()` (v2) and the v1 generators
-- `app/prompts/v2_opening.py` — v2 prompt, output schema and `build_user_prompt()`; `v1_*.py` for the deprecated path
+- `app/prompts/v2_opening.py` — v2 prompt, output schema and `build_user_prompt()`; `v1_classify.py` / `v1_reply.py` / `fact_keys.py` for next-action; `v1_opening.py` / `v1_followup.py` for the deprecated path
 - `app/services/event_processor.py` — v1 pipeline; also `hash_key` / `resolve_api_key` used by v2 auth
 - `app/adapters/` — v1 payload parsing
 - `app/services/inbox.py` — conversation and message sync (H1-01)
-- `app/db/` — SQLAlchemy async engine, models, Alembic migrations (`0001` initial, `0002_v2_core`, `0003_inbox`)
+- `app/db/` — SQLAlchemy async engine, models, Alembic migrations (`0001` initial, `0002_v2_core`, `0003_inbox`, `0004_next_action`)
 
 ## Deployment
 

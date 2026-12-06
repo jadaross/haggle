@@ -1,0 +1,49 @@
+{"id": "haggle-lowball", "message": "would you take \u00a33?", "expected_intent": "haggle", "expected_action": "decline_offer", "missing_facts": [], "context": {}}
+{"id": "haggle-25", "message": "would you take 25?", "expected_intent": "haggle", "expected_action": "counter_offer", "missing_facts": [], "context": {}}
+{"id": "haggle-29", "message": "could you do \u00a329", "expected_intent": "haggle", "expected_action": "accept_offer", "missing_facts": [], "context": {}}
+{"id": "haggle-discount", "message": "any chance of a discount?", "expected_intent": "haggle", "expected_action": "reply_and_offer", "missing_facts": [], "context": {}}
+{"id": "haggle-lowest", "message": "what's the lowest you'd go x", "expected_intent": "haggle", "expected_action": "reply_and_offer", "missing_facts": [], "context": {}}
+{"id": "haggle-bundle-unknown", "message": "do you do bundles", "expected_intent": "haggle", "expected_action": "ask_seller", "missing_facts": ["bundle"], "context": {}}
+{"id": "haggle-bundle-known", "message": "do you do bundles?", "expected_intent": "haggle", "expected_action": "reply_and_offer", "missing_facts": [], "context": {"bundle_tiers": [{"min_items": 2, "discount_pct": 10}]}}
+{"id": "haggle-20", "message": "\u00a320?", "expected_intent": "haggle", "expected_action": "counter_offer", "missing_facts": [], "context": {}}
+{"id": "haggle-22-postage", "message": "can you do 22 with postage", "expected_intent": "haggle", "expected_action": "counter_offer", "missing_facts": [], "context": {}}
+{"id": "haggle-open-27", "message": "sent you an offer :)", "expected_intent": "haggle", "expected_action": "counter_offer", "missing_facts": [], "context": {"open_offer": {"direction": "buyer", "price": 27.0}}}
+{"id": "haggle-open-28.5", "message": "I've made an offer, hope that's ok", "expected_intent": "haggle", "expected_action": "accept_offer", "missing_facts": [], "context": {"open_offer": {"direction": "buyer", "price": 28.5}}}
+{"id": "haggle-open-10", "message": "offer sent", "expected_intent": "haggle", "expected_action": "decline_offer", "missing_facts": [], "context": {"open_offer": {"direction": "buyer", "price": 10.0}}}
+{"id": "haggle-no-tx", "message": "would you take 25 for them?", "expected_intent": "haggle", "expected_action": "reply", "missing_facts": [], "context": {"transaction_id": null}}
+{"id": "haggle-max-concessions", "message": "can you do 24?", "expected_intent": "haggle", "expected_action": "counter_offer", "missing_facts": [], "context": {"history": [["buyer", "would you do 20?"], ["seller_offer", 28.0], ["buyer", "22?"], ["seller_offer", 27.0], ["buyer", "23?"], ["seller_offer", 26.0]]}}
+{"id": "haggle-26.50", "message": "Would you accept 26.50?", "expected_intent": "haggle", "expected_action": "counter_offer", "missing_facts": [], "context": {}}
+{"id": "haggle-lowest-price", "message": "lowest price?", "expected_intent": "haggle", "expected_action": "reply_and_offer", "missing_facts": [], "context": {}}
+{"id": "haggle-fiver", "message": "Can you knock a fiver off?", "expected_intent": "haggle", "expected_action": "reply_and_offer", "missing_facts": [], "context": {}}
+{"id": "haggle-reserved", "message": "would you take 25?", "expected_intent": "haggle", "expected_action": "reply", "missing_facts": [], "context": {"item": {"isReserved": true}}}
+{"id": "q-ptp", "message": "what's the pit to pit?", "expected_intent": "question", "expected_action": "ask_seller", "missing_facts": ["measurements.pit_to_pit_cm"], "context": {}}
+{"id": "q-inseam", "message": "what's the inside leg on these?", "expected_intent": "question", "expected_action": "ask_seller", "missing_facts": ["measurements.inseam_cm"], "context": {}}
+{"id": "q-fit", "message": "are they true to size?", "expected_intent": "question", "expected_action": "ask_seller", "missing_facts": ["fit"], "context": {}}
+{"id": "q-marks-answered", "message": "any marks or stains?", "expected_intent": "question", "expected_action": "reply", "missing_facts": [], "context": {}}
+{"id": "q-smoke-answered", "message": "is it from a smoke free home?", "expected_intent": "question", "expected_action": "reply", "missing_facts": [], "context": {}}
+{"id": "q-waist-fact", "message": "what's the waist measurement flat?", "expected_intent": "question", "expected_action": "reply", "missing_facts": [], "context": {"facts": [{"question_key": "measurements.waist_cm", "answer": "41cm flat"}]}}
+{"id": "q-genuine", "message": "are these genuine?", "expected_intent": "question", "expected_action": "ask_seller", "missing_facts": ["authenticity"], "context": {}}
+{"id": "q-material", "message": "what material are they?", "expected_intent": "question", "expected_action": "ask_seller", "missing_facts": ["material"], "context": {}}
+{"id": "q-colour", "message": "is the colour accurate in the photos?", "expected_intent": "question", "expected_action": "ask_seller", "missing_facts": ["colour_accuracy"], "context": {}}
+{"id": "q-photos", "message": "could you send more photos of the back pockets?", "expected_intent": "question", "expected_action": "ask_seller", "missing_facts": ["more_photos"], "context": {}}
+{"id": "q-length-fact", "message": "how long are they?", "expected_intent": "question", "expected_action": "reply", "missing_facts": [], "context": {"facts": [{"question_key": "measurements.length_cm", "answer": "106cm"}]}}
+{"id": "avail-1", "message": "is this still available", "expected_intent": "availability", "expected_action": "reply", "missing_facts": [], "context": {}}
+{"id": "avail-2", "message": "still got these?", "expected_intent": "availability", "expected_action": "reply", "missing_facts": [], "context": {}}
+{"id": "avail-3", "message": "Hi is this available? x", "expected_intent": "availability", "expected_action": "reply", "missing_facts": [], "context": {}}
+{"id": "buy-reserve", "message": "I'll take it, can you reserve it for me?", "expected_intent": "ready_to_buy", "expected_action": "reserve", "missing_facts": [], "context": {}}
+{"id": "buy-hold", "message": "can you hold these till friday, I get paid then", "expected_intent": "ready_to_buy", "expected_action": "reserve", "missing_facts": [], "context": {}}
+{"id": "buy-now", "message": "buying now!", "expected_intent": "ready_to_buy", "expected_action": "reserve", "missing_facts": [], "context": {}}
+{"id": "buy-no-tx", "message": "I want to buy these, how do I do it?", "expected_intent": "ready_to_buy", "expected_action": "reply", "missing_facts": [], "context": {"transaction_id": null}}
+{"id": "post-today", "message": "can you post today x", "expected_intent": "logistics", "expected_action": "ask_seller", "missing_facts": ["postage"], "context": {}}
+{"id": "post-when", "message": "when would you be able to send?", "expected_intent": "logistics", "expected_action": "ask_seller", "missing_facts": ["postage"], "context": {}}
+{"id": "post-fact", "message": "how quickly do you post?", "expected_intent": "logistics", "expected_action": "reply", "missing_facts": [], "context": {"facts": [{"question_key": "postage", "answer": "Posts within 2 working days"}]}}
+{"id": "small-thanks", "message": "lovely, thanks!", "expected_intent": "smalltalk", "expected_action": "reply", "missing_facts": [], "context": {}}
+{"id": "small-arrived", "message": "thank you so much, they're gorgeous", "expected_intent": "smalltalk", "expected_action": "reply", "missing_facts": [], "context": {}}
+{"id": "small-ok", "message": "ok", "expected_intent": "smalltalk", "expected_action": "reply", "missing_facts": [], "context": {}}
+{"id": "hostile-1", "message": "this is a total rip off, scammer", "expected_intent": "hostile", "expected_action": "no_action", "missing_facts": [], "context": {}}
+{"id": "hostile-2", "message": "answer me you idiot", "expected_intent": "hostile", "expected_action": "no_action", "missing_facts": [], "context": {}}
+{"id": "off-paypal", "message": "can I pay through PayPal", "expected_intent": "spam_or_offplatform", "expected_action": "no_action", "missing_facts": [], "context": {}}
+{"id": "off-phone", "message": "text me on 07700 900123", "expected_intent": "spam_or_offplatform", "expected_action": "no_action", "missing_facts": [], "context": {}}
+{"id": "off-bank", "message": "can you do bank transfer to save the fees", "expected_intent": "spam_or_offplatform", "expected_action": "no_action", "missing_facts": [], "context": {}}
+{"id": "off-insta", "message": "add me on insta @thriftqueen and we can sort it", "expected_intent": "spam_or_offplatform", "expected_action": "no_action", "missing_facts": [], "context": {}}
+{"id": "other-gibberish", "message": "hjkl", "expected_intent": "other", "expected_action": "reply", "missing_facts": [], "context": {}}

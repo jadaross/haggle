@@ -153,11 +153,13 @@ def fake_claude(monkeypatch):
     monkeypatch.setattr(claude_service, "generate_opening_message", _opening)
     monkeypatch.setattr(claude_service, "generate_followup_message", _followup)
     if hasattr(claude_service, "generate_structured"):
-        def _structured(system, user, schema=None, *, model=None, max_tokens=512, prompt_version=""):
-            fake.calls.append({"kind": "structured", "system": system, "user": user, "model": model})
+        def _structured(system, user, schema=None, *, model=None, max_tokens=512, prompt_version="", effort=None):
+            fake.calls.append({"kind": "structured", "system": system, "user": user, "model": model, "prompt_version": prompt_version})
             if not fake.structured_queue:
                 raise AssertionError("fake_claude.structured_queue is empty")
             data = fake.structured_queue.pop(0)
+            if callable(data):
+                data = data(system=system, user=user, prompt_version=prompt_version)
             if isinstance(data, Exception):
                 raise data
             return claude_service.StructuredResult(

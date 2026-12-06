@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Path
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,8 @@ from app.schemas.v2 import (
     AuditResponse,
     DraftRequest,
     DraftResponse,
+    NextActionRequest,
+    NextActionResponse,
     SettingsOut,
     SettingsUpdate,
     UpsertBuyersRequest,
@@ -27,7 +29,7 @@ from app.schemas.v2 import (
     UpsertItemsRequest,
     UpsertResponse,
 )
-from app.services import drafts, inbox
+from app.services import drafts, inbox, next_action
 from app.services.event_processor import ProcessingError, resolve_api_key
 
 router = APIRouter(prefix="/v2", tags=["v2"])
@@ -97,6 +99,25 @@ async def messages_append(body: AppendMessagesRequest, key: ApiKey = Depends(cur
     n = await inbox.append_messages(db, key.key_hash, body.messages)
     await db.commit()
     return {"received": len(body.messages), "appended": n}
+
+
+@router.post(
+    "/conversations/{conversation_id}/next-action",
+    response_model=NextActionResponse,
+    responses={**_ERR, 502: {"description": "generation_failed"}},
+)
+async def conversation_next_action(
+    body: NextActionRequest,
+    conversation_id: str = Path(..., min_length=1, max_length=64),
+    key: ApiKey = Depends(current_key),
+    db: AsyncSession = Depends(get_db),
+):
+    """Classify the buyer's latest message, decide the action and price (deterministic policy) and draft the
+    reply (H1-02). The reply is stored as a draft only; nothing is sent."""
+    try:
+        return await next_action.next_action_for_conversation(db, key, conversation_id, body)
+    except ProcessingError as e:
+        raise _http(e) from e
 
 
 @router.post("/audit", response_model=AuditResponse, responses=_ERR)

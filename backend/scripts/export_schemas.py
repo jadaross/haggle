@@ -1,5 +1,6 @@
 """
-Export the shared v2 models as JSON Schema to docs/schemas/*.json (H0-07).
+Export the shared v2 models as JSON Schema to docs/schemas/*.json (H0-07),
+plus the fact-key vocabulary (H1-02).
 
     cd backend && python scripts/export_schemas.py          # write
     cd backend && python scripts/export_schemas.py --check  # fail if stale
@@ -15,6 +16,7 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
 
+from app.prompts import fact_keys  # noqa: E402
 from app.schemas.v2 import Buyer, Item, Msg  # noqa: E402
 
 OUT = BACKEND.parent / "docs" / "schemas"
@@ -31,9 +33,10 @@ def main(argv: list[str]) -> int:
     check = "--check" in argv
     OUT.mkdir(parents=True, exist_ok=True)
     stale = []
-    for name, model in MODELS.items():
-        path = OUT / f"{name}.json"
-        text = render(model)
+    outputs = {f"{name}.json": render(model) for name, model in MODELS.items()}
+    outputs["fact_keys.json"] = json.dumps(fact_keys.export(), indent=2) + "\n"
+    for filename, text in outputs.items():
+        path = OUT / filename
         if check:
             if not path.exists() or path.read_text() != text:
                 stale.append(path.name)

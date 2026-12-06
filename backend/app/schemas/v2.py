@@ -225,3 +225,77 @@ class SettingsUpdate(BaseModel):
     seller_persona: str | None = Field(default=None, max_length=500)
     daily_limit: int | None = Field(default=None, ge=1, le=50)
     bundle_tiers: list[BundleTier] | None = Field(default=None, max_length=5)
+
+
+# ── Next action (H1-02) ──────────────────────────────────────────────────────
+
+Intent = Literal[
+    "question", "haggle", "availability", "ready_to_buy", "logistics", "smalltalk", "hostile", "spam_or_offplatform", "other"
+]
+NextActionKind = Literal[
+    "reply", "reply_and_offer", "accept_offer", "counter_offer", "decline_offer", "reserve", "ask_seller", "no_action"
+]
+
+
+class FactIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question_key: str = Field(..., min_length=1, max_length=100)
+    answer: str = Field(..., min_length=1, max_length=1000)
+
+
+class NextActionSeller(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    floor_pct: int = Field(..., ge=50, le=100)
+    auto_accept_pct: int = Field(default=95, ge=50, le=100)
+    persona: str | None = Field(default=None, max_length=500)
+    bundle_tiers: list[BundleTier] | None = Field(default=None, max_length=5)
+    max_concessions: int = Field(default=3, ge=0, le=10)
+    round_to: float = Field(default=0.5, ge=0, le=5)
+
+
+class OfferBounds(BaseModel):
+    """`vinted.sellerOfferOptions(tid)` → seller_offer_options min/max, in pounds."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    min_price: float = Field(..., ge=0, le=100000)
+    max_price: float = Field(..., gt=0, le=100000)
+
+
+class OpenOffer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    direction: Literal["buyer", "seller"]
+    price: float = Field(..., gt=0, le=100000)
+    offer_request_id: str | None = Field(default=None, max_length=64)
+
+
+class NextActionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    item: Item
+    buyer: Buyer
+    messages: list[Msg] = Field(..., min_length=1, max_length=100)
+    facts: list[FactIn] = Field(default_factory=list, max_length=50)
+    seller: NextActionSeller
+    offer_bounds: OfferBounds | None = None
+    open_offer: OpenOffer | None = None
+    transaction_id: str | None = Field(default=None, max_length=32, description="Needed for offers and reserve")
+
+
+class NextActionResponse(BaseModel):
+    intent: Intent
+    sub_intents: list[str]
+    action: NextActionKind
+    reply_text: str | None
+    offer_price: float | None
+    missing_facts: list[str]
+    needs_human: bool
+    human_reason: str | None
+    confidence: float
+    reasoning: str
+    prompt_version: str
+    model: str
+    draft_id: str | None = Field(description="messages_log row of the generated reply (not sent)")
