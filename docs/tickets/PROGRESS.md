@@ -9,6 +9,7 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 | H0-00 | ✅ done | see `git log --grep H0-00` | Vitest + jsdom harness, chrome mock, fake Vinted, fixtures, pytest + Postgres |
 | H0-01 | ✅ done | see `git log --grep H0-01` | `lib/guard.js`, `lib/presence.js`, popup kill switch + breaker banner, static write test |
 | H0-02 | ✅ done | see `git log --grep H0-02` | `lib/vinted-client.js`; legacy `fetchNotifications` is now a shim (B6, B10 fixed). Verified live read-only. |
+| H0-03 | ✅ done | see `git log --grep H0-03` | `lib/items.js` (wardrobe cache 15 min, JSON-LD detail 7 days, `item_unavailable`), `lib/buyers.js` (24 h), legacy `fetchItem`/`fetchUser` deleted, SW shim (`toLegacyItem`/`toLegacyUser`), `debugItem`/`debugBuyer`. B1 test flipped to passing. **Live check pending (user):** see below. |
 | H0-07 | ✅ done | see `git log --grep H0-07` | Migration `0002_v2_core`, `/v2` router, shared schemas + `docs/schemas/*.json`, `v2_opening` structured prompt, floor/content guard, `generate_structured`, `/admin/api-keys`. Deployed 5 Dec: deploy log shows `0001 → 0002_v2_core`; `/v2/settings` 401s on a bad key (so the DB is reachable), OpenAPI lists `/v2/*` with `/events/favourite` deprecated. |
 
 ## How to run the tests
@@ -37,6 +38,11 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 - H0-07: `Item`/`Buyer`/`Msg` forbid unknown fields and require every key (nullable where the ticket says null). The extension-side fixture validation against `docs/schemas/*.json` lands with H0-03/H0-04, when the normalised fixtures exist.
 - H0-01: the legacy service worker now sends **only** through the guard, never creates conversations at poll time (B4), and doesn't send when the re-check fails (B8). This is a stop-gap until H0-05 replaces the pipeline. `lib/vinted-api.js` is allow-listed in the static test until H0-04 deletes it.
 
+- H0-03: `getItem` returns `{ok:true,item}` or `{ok:false,reason:"item_unavailable"}` (not a bare Item) so callers can't mistake a miss for an item. `me` is cached 24 h in `meCache`; buyers in `buyerCache`. Concurrent callers share one in-flight request, so parallel leads still cost one wardrobe call.
+- H0-03: JSON-LD fills gaps the wardrobe leaves (brand, photos) and is the only source for items not in your wardrobe. An HTML 404/5xx leaves the item without a description; DataDome/403/429/auth/no-tab errors are rethrown so the lead stops.
+- H0-03: `feedbackRating` comes only from `user_feedbacks/summary` (null when the summary is null); `feedbackCount` falls back to the user's `feedback_count`. `listedAt` uses `created_at_ts` or the first photo's `high_resolution.timestamp` when present, else null.
+- H0-03: extension-side schema validation of normalised Items/Buyers against `docs/schemas/*.json` now runs in `test/items.test.js` / `test/buyers.test.js` (small validator in `test/schema-check.js`).
+
 ## New findings
 - **5 Dec 2026, H0-02 live read-only check** (own tab, keys/counts only; all ✅ in `vinted-api.md` updated):
   - Client headers work as-is on core and gateway; the trap had captured a CSRF on page load.
@@ -51,4 +57,5 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 
 ## Blocked / waiting on the user
 - ~~Render Postgres gone~~ **Resolved 5 Dec:** the April free DB had expired (host no longer resolved). With the user's OK a new free `haggle-db` (Postgres 16, `dpg-dca1d367bikc73fcu5b0-a`) was created; the user set `DATABASE_URL` to its internal URL. **It expires 4 Jan 2027.** Before then: upgrade it to a paid plan or move `DATABASE_URL` to a non-expiring Postgres, or the backend goes down again. The old data (including API keys) is lost; issue a new key with `POST /admin/api-keys`.
+- **User (H0-03 verification, read-only):** reload the extension, then in the SW console run `await debugItem("<one of your item ids>")` (should show the right price, brand, size and description) and `await debugBuyer("<a favouriter id>")` (should show a feedback count).
 - **User:** issue a new API key (the old one was in the deleted DB) and paste it into the popup.

@@ -1,18 +1,20 @@
-import { describe, expect, it } from "vitest";
-import { fetchItem } from "../lib/vinted-api.js";
+import { beforeEach, describe, expect, it } from "vitest";
+import * as guard from "../lib/guard.js";
+import { _resetInflight, getItem, toLegacyItem } from "../lib/items.js";
 
-describe("B1: fetchItem through the serialising executeScript mock", () => {
-  it("documents the bug: the injected function can't reach extractItemFromRSC, so it returns a £0 stub", async () => {
-    chrome._.addTab();
-    const item = await fetchItem(null, "9000001", "Linen Shirt");
-    expect(item.price).toBe(0); // the stub
-    expect(item.brand_title).toBeNull();
-  });
+beforeEach(() => {
+  guard.setNotifier(async () => {});
+  _resetInflight();
+});
 
-  // H0-03 replaces fetchItem with lib/items.js and flips this to a passing test.
-  it.fails("returns the real price (fixed by H0-03)", async () => {
+describe("B1: item data through the serialising executeScript mock", () => {
+  // The legacy fetchItem called a helper outside its injected function and
+  // always returned a £0 stub. H0-03 replaced it with lib/items.js.
+  it("returns the real price (fixed by H0-03)", async () => {
     chrome._.addTab();
-    const item = await fetchItem(null, "9000001", "Linen Shirt");
-    expect(Number(item.price_numeric || item.price)).toBe(12);
+    const res = await getItem("9000001");
+    expect(res.ok).toBe(true);
+    expect(res.item.price).toBe(12);
+    expect(toLegacyItem(res.item)).toMatchObject({ price_numeric: 12, brand_title: "Acme Basics", size_title: "M" });
   });
 });

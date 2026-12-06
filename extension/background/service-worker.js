@@ -38,8 +38,6 @@ import {
 } from "../lib/deduplicator.js";
 import {
   fetchNotifications,
-  fetchItem,
-  fetchUser,
   startConversation,
   sendMessage,
   getConversationMessages,
@@ -48,6 +46,8 @@ import { alarmDelayMinutes, checkRateLimit } from "../lib/rate-limiter.js";
 import { postFavouriteEvent, confirmSent, RenderError } from "../lib/render-client.js";
 import { guard } from "../lib/guard.js";
 import { vinted } from "../lib/vinted-client.js";
+import { getItem, toLegacyItem } from "../lib/items.js";
+import { getBuyer, toLegacyUser } from "../lib/buyers.js";
 
 const POLL_ALARM = "haggle-poll";
 const POLL_INTERVAL_MINUTES = 10;
@@ -191,12 +191,19 @@ async function processNewFavourite(notif, settings, session, index) {
   }
 
   // Fetch item + buyer details
+  // H0-03: wardrobe + JSON-LD (lib/items.js) and users + feedback (lib/buyers.js).
+  // toLegacy* map to the old field names until H0-05 rewrites this pipeline.
   let item, buyer;
   try {
-    [item, buyer] = await Promise.all([
-      fetchItem(session.token, itemId, titleHint),
-      fetchUser(session.token, buyerId),
-    ]);
+    const [itemRes, normBuyer] = await Promise.all([getItem(itemId), getBuyer(buyerId)]);
+    if (!itemRes.ok) {
+      console.warn("[Haggle] Item unavailable (no price) — skipping:", itemId);
+      await markSkipped(notifId, itemRes.reason);
+      await updateLikeEventStatus(notifId, "skipped", "item unavailable: no price found for this listing");
+      return;
+    }
+    item = toLegacyItem(itemRes.item);
+    buyer = toLegacyUser(normBuyer);
   } catch (err) {
     console.error("[Haggle] Failed to fetch item/buyer:", err.message);
     await markFailed(notifId, "detail_fetch_error");
@@ -744,6 +751,9 @@ self.debugVinted = async (name, ...args) => {
   if (typeof vinted[name] !== "function") return { ok: false, error: `unknown read: ${name}`, reads: Object.keys(vinted) };
   return vinted[name](...args);
 };
+// H0-03: normalised item / buyer, e.g. await debugItem("123"), await debugBuyer("456").
+self.debugItem = (id) => getItem(id);
+self.debugBuyer = (id) => getBuyer(id, { maxAgeMs: 0 });
 self.debugForceSend = () => handleDebugForceSend(false);
 self.debugClear = async () => {
   await chrome.storage.local.remove([
