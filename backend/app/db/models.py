@@ -223,6 +223,7 @@ class Offer(Base):
 
 class ItemFact(Base):
     __tablename__ = "item_facts"
+    __table_args__ = (UniqueConstraint("api_key_hash", "item_id", "question_key", name="uq_item_facts_key"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     api_key_hash: Mapped[str] = mapped_column(Text, nullable=False, index=True)
@@ -267,3 +268,29 @@ class ActionAudit(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     entry: Mapped[dict] = mapped_column(JSONB, nullable=False)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class FactRequest(Base):
+    """A question buyers asked about an item that has no answer yet (H1-03, migration 0005)."""
+
+    __tablename__ = "fact_requests"
+    __table_args__ = (UniqueConstraint("api_key_hash", "item_id", "question_key", name="uq_fact_requests_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    api_key_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    item_id: Mapped[str] = mapped_column(Text, nullable=False)
+    question_key: Mapped[str] = mapped_column(Text, nullable=False)
+    conversation_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    first_asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    last_asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class FactExtraction(Base):
+    """Hash of the description facts were last extracted from (H1-03)."""
+
+    __tablename__ = "fact_extractions"
+
+    api_key_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    item_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    description_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    extracted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

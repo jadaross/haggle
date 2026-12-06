@@ -20,6 +20,11 @@ from app.schemas.v2 import (
     AuditResponse,
     DraftRequest,
     DraftResponse,
+    FactExtractRequest,
+    FactExtractResponse,
+    FactOut,
+    FactPut,
+    PendingFact,
     NextActionRequest,
     NextActionResponse,
     SettingsOut,
@@ -29,7 +34,7 @@ from app.schemas.v2 import (
     UpsertItemsRequest,
     UpsertResponse,
 )
-from app.services import drafts, inbox, next_action
+from app.services import drafts, facts, inbox, next_action
 from app.services.event_processor import ProcessingError, resolve_api_key
 
 router = APIRouter(prefix="/v2", tags=["v2"])
@@ -118,6 +123,57 @@ async def conversation_next_action(
         return await next_action.next_action_for_conversation(db, key, conversation_id, body)
     except ProcessingError as e:
         raise _http(e) from e
+
+
+ITEM_ID = Path(..., pattern=r"^(\d{1,32}|\*)$", description='A Vinted item id, or "*" for wardrobe-wide defaults')
+FACT_KEY = Path(..., min_length=1, max_length=100)
+
+
+@router.get("/items/{item_id}/facts", response_model=list[FactOut], responses=_ERR)
+async def item_facts(item_id: str = ITEM_ID, key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db)):
+    """Facts for an item (H1-03): wardrobe defaults ("*") overridden by item-specific answers."""
+    return await facts.list_facts(db, key.key_hash, item_id)
+
+
+@router.put("/items/{item_id}/facts/{question_key}", response_model=FactOut, responses=_ERR)
+async def item_fact_put(
+    body: FactPut, item_id: str = ITEM_ID, question_key: str = FACT_KEY,
+    key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db),
+):
+    """Save the seller's answer (source `seller`). Links, emails, phone numbers and handles are stripped."""
+    try:
+        return await facts.put_fact(db, key.key_hash, item_id, question_key, body.answer)
+    except ProcessingError as e:
+        raise _http(e) from e
+
+
+@router.delete("/items/{item_id}/facts/{question_key}", status_code=204, responses=_ERR)
+async def item_fact_delete(
+    item_id: str = ITEM_ID, question_key: str = FACT_KEY, key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db)
+):
+    if not await facts.delete_fact(db, key.key_hash, item_id, question_key):
+        raise HTTPException(status_code=404, detail={"error": "not_found", "detail": "No such fact."})
+
+
+@router.post(
+    "/items/{item_id}/facts/extract",
+    response_model=FactExtractResponse,
+    responses={**_ERR, 502: {"description": "generation_failed"}},
+)
+async def item_facts_extract(
+    body: FactExtractRequest, item_id: str = ITEM_ID, key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db)
+):
+    """Record facts the description states explicitly (source `description`). A repeat with the same description is a no-op."""
+    try:
+        return await facts.extract(db, key.key_hash, item_id, body.title, body.description)
+    except ProcessingError as e:
+        raise _http(e) from e
+
+
+@router.get("/facts/pending", response_model=list[PendingFact], responses=_ERR)
+async def facts_pending(key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db)):
+    """Questions buyers asked that have no answer yet, one entry per (item, question)."""
+    return await facts.pending(db, key.key_hash)
 
 
 @router.post("/audit", response_model=AuditResponse, responses=_ERR)

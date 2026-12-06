@@ -299,3 +299,40 @@ class NextActionResponse(BaseModel):
     prompt_version: str
     model: str
     draft_id: str | None = Field(description="messages_log row of the generated reply (not sent)")
+
+
+# ── Item facts (H1-03) ───────────────────────────────────────────────────────
+
+
+class FactOut(BaseModel):
+    item_id: str = Field(description='"*" when the answer is a wardrobe-wide default')
+    question_key: str
+    answer: str
+    source: Literal["seller", "description", "inferred"]
+    updated_at: str | None
+
+
+class FactPut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str = Field(..., min_length=1, max_length=1000, description="Stored stripped of links/contacts, max 300 chars")
+
+
+class FactExtractRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(default="", max_length=300)
+    description: str = Field(..., max_length=10000)
+
+
+class FactExtractResponse(BaseModel):
+    skipped: bool = Field(description="True when the description hasn't changed since the last extraction")
+    facts: list[FactOut]
+
+
+class PendingFact(BaseModel):
+    item_id: str
+    question_key: str
+    first_asked_at: str
+    ask_count: int
+    conversation_ids: list[str]

@@ -22,8 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.models import ApiKey, MessageLog, Offer
 from app.prompts import fact_keys, v1_classify, v1_reply
-from app.schemas.v2 import BundleTier, Msg, NextActionRequest
-from app.services import claude_service, negotiation_policy as policy
+from app.schemas.v2 import BundleTier, FactIn, Msg, NextActionRequest
+from app.services import claude_service, facts, negotiation_policy as policy
 from app.services.drafts import _CONTACT_PATTERNS, prices_in_text, tidy, upsert_buyers, upsert_items
 from app.services.event_processor import ProcessingError
 
@@ -270,9 +270,18 @@ async def next_action_for_conversation(db: AsyncSession, api_key: ApiKey, conver
     seller = req.seller
     tiers = seller.bundle_tiers if seller.bundle_tiers is not None else [BundleTier(**t) for t in api_key.bundle_tiers or []]
     persona = seller.persona or api_key.seller_persona
-    out = await decide_next_action(req, persona=persona, tiers=tiers)
-
     key_hash = api_key.key_hash
+
+    # Stored facts (H1-03) fill in anything the request didn't send; the request wins.
+    sent = {f.question_key for f in req.facts}
+    stored = [f for f in await facts.list_facts(db, key_hash, req.item.id) if f["question_key"] not in sent]
+    if stored:
+        req = req.model_copy(update={"facts": list(req.facts) + [FactIn(question_key=f["question_key"], answer=f["answer"]) for f in stored]})
+
+    out = await decide_next_action(req, persona=persona, tiers=tiers)
+    if out["action"] == "ask_seller" and out["missing_facts"]:
+        await facts.record_requests(db, key_hash, req.item.id, out["missing_facts"], conversation_id)
+
     await upsert_items(db, key_hash, [req.item])
     await upsert_buyers(db, key_hash, [req.buyer])
 
