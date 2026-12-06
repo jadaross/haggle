@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const EXEMPT = new Set(["lib/vinted-client.js", "lib/guard.js"]);
-const BACKEND_CLIENTS = new Set(["lib/render-client.js", "lib/backend-client.js"]);
+const BACKEND_CLIENTS = new Set(["lib/backend-client.js"]);
 // Legacy modules allowed to hold write literals. lib/vinted-api.js was deleted by H0-04.
 const LEGACY_ALLOW = new Set();
 

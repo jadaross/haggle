@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Haggle is a two-part system that auto-messages Vinted buyers who favourite the seller's listings:
 
-1. **Chrome extension** (`extension/`) — polls Vinted's internal notification API, detects new favourites, schedules delayed sends via `chrome.alarms`, calls the backend to generate a message, then sends it through Vinted's conversation API using the user's live browser session.
+1. **Chrome extension** (`extension/`) — polls Vinted's internal notification API, turns new favourites into leads, schedules delayed sends via `chrome.alarms`, drafts the message with the backend at send time, then sends it through Vinted's conversation API (via the safety guard) using the user's live browser session.
 2. **FastAPI backend** (`backend/`) — validates the API key, deduplicates events, checks rate limits, calls Claude to generate a personalised opening message, and persists everything to PostgreSQL. Deployed to Render (`backend/render.yaml`).
 
 ## Backend commands
@@ -48,13 +48,13 @@ No build step. Load it in Chrome via **Extensions → Load unpacked → select t
 
 ```
 Vinted tab (browser)
-  └─ extension service-worker polls /notifications every 10 min
-       └─ new favourite detected → chrome.alarms schedules a send (5–30 min delay)
-            └─ alarm fires → POST /events/favourite to backend
-                 └─ backend: auth → deduplicate → rate-limit → Claude → persist
-                      └─ returns message_text
-                           └─ extension calls Vinted /conversations + /replies
-                                └─ POST /events/{id}/sent to confirm
+  └─ job poll-leads (10 min ± 30%, lib/scheduler.js) reads notifications
+       └─ new favourite → lead: detected → enriched (item, buyer, existing thread; read-only)
+            └─ one-shot alarm send:<leadId> after a human delay (spaced, ≥ 5 min apart)
+                 └─ re-check item + thread (throws → no send, backoff, 3 tries)
+                      └─ POST /v2/leads/draft (backend: auth → idempotent lead → cap → Claude → floor/content check)
+                           └─ floor maths in the extension → guard.run(openInquiry? + sendReply)
+                                └─ lead: sent | sent(dryRun) | awaiting_approval | skipped(reason)
 ```
 
 ### Key design decisions
@@ -65,9 +65,11 @@ Vinted tab (browser)
 
 **CSRF: bundle constant, trap as override.** Vinted's client sends `X-CSRF-Token: 75f6c9fa-dc8e-4e52-a000-e09dd4084b3e` (a literal in its bundle; it may rotate on their deploys; `CSRF_FALLBACK` in `vinted-client.js`). `content-script/main-world-trap.js` still runs in the page's MAIN world at `document_start` and copies any CSRF it sees on Vinted's own requests to `data-haggle-csrf`. When present, that value wins.
 
-**`chrome.alarms` instead of `setInterval`** — MV3 service workers are killed after ~30s of inactivity. Alarms survive worker termination and are the only reliable timer in MV3.
+**`chrome.alarms` instead of `setInterval`** — MV3 service workers are killed after ~30s of inactivity. Alarms survive worker termination and are the only reliable timer in MV3. `lib/scheduler.js` wraps them: periodic jobs re-arm as jittered one-shots, one-shot payloads live in `schedulerPayloads`, a per-alarm mutex in storage stops double runs, and nothing runs while the kill switch is on or the breaker is open. `background/service-worker.js` is wiring only (jobs, message router, debug helpers).
 
-**Dual-layer rate limiting** — the extension does a client-side check against `chrome.storage` counts; the backend enforces it again against `daily_rate_limits` in Postgres. The backend also applies a hard cap (`HARD_DAILY_CAP`, default 50) regardless of per-key config.
+**Leads (`lib/leads.js`, H0-05)** are a persisted state machine in `chrome.storage.local` `leads` (pruned after 30 days): `detected → enriched → drafted → sent | awaiting_approval | skipped(reason) | discarded`. Poll never writes or drafts. The send job drafts at send time; `belowFloor()` (deterministic, from `intended_discount_pct` and £/% in the text) forces approval in `auto`. `leads.approve(id, text?)` re-runs the guard with `approved: true`; `leads.discard(id)`.
+
+**Dual-layer rate limiting** — the extension's guard budgets every write (`lib/guard.js`); the backend enforces a daily cap again against `daily_rate_limits` in Postgres. The backend also applies a hard cap (`HARD_DAILY_CAP`, default 50) regardless of per-key config.
 
 **API keys are stored hashed** — raw keys are SHA-256 hashed (`event_processor.py:hash_key`) before any DB writes. The hash is used as a foreign key across tables.
 
@@ -90,9 +92,10 @@ Full reference: `docs/vinted-api.md` (✅ = verified live, 📦 = bundle-only). 
 
 When working on the extension, these are exposed on `self` in the SW console (chrome://extensions → "service worker" link):
 
-- `await debugForceQueue()` — fetch the first favourite notification, bypass dedup, force the result into the pending-review queue regardless of mode. The fastest way to verify the full pipeline (notifs → item/user fetch → backend → queue → sidebar render).
-- `await debugForceSend()` — same but respects mode (auto-sends in auto mode).
-- `await debugClear()` — wipe `likes_log`, `pending_queue`, `seen_events`, daily counter. Settings (toggle / API key / mode / floor) survive. Used to reset state between test runs.
+- `await debugForceQueue()` — take the first favourite notification, rebuild its lead from scratch (bypasses dedup), enrich, draft now and stop at `awaiting_approval` regardless of mode. The fastest way to verify the full pipeline (notifs → item/buyer → backend → lead → sidebar).
+- `await debugForceSend()` — same, but then goes through `guard.run` and respects the mode (dry-run only logs).
+- `await debugLeads()` — all leads, newest first. `await debugRunJob("poll-leads")` runs a job now (same pause/tab/mutex rules).
+- `await debugClear()` — wipe leads, `seen_events`, scheduler payloads/locks and `send:*` alarms. Settings (toggle / API key / modes / floor) survive. Used to reset state between test runs.
 - `await debugVinted("me")`, `await debugVinted("notifications")`, `await debugVinted("allNotifications")`, … — any read-only `vinted.*` call from `lib/vinted-client.js`.
 - `await debugItem("<itemId>")` / `await debugBuyer("<userId>")` — the normalised `Item` (`lib/items.js`: wardrobe + JSON-LD, cached) and `Buyer` (`lib/buyers.js`, fresh read).
 - `await debugConversation("<uuid>")` / `await debugFindConversation(itemId, buyerId)` — normalised messages with roles (`lib/messages.js`), and the read-only inbox lookup.

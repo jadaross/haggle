@@ -12,6 +12,7 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 | H0-03 | ✅ done | see `git log --grep H0-03` | `lib/items.js` (wardrobe cache 15 min, JSON-LD detail 7 days, `item_unavailable`), `lib/buyers.js` (24 h), legacy `fetchItem`/`fetchUser` deleted, SW shim (`toLegacyItem`/`toLegacyUser`), `debugItem`/`debugBuyer`. B1 test flipped to passing. **Live check pending (user):** see below. |
 | H0-04 | ✅ done (writes unverified) | see `git log --grep H0-04` | `lib/messages.js` (normaliser for both shapes, `whoSpokeLast`, read-only `findConversation`, `getConversation`), `vintedWrites.openInquiry/sendReply/markRead` with `messagingApi` flag (default `legacy` until H0-08), `lib/vinted-api.js` deleted, SW migrated (B3, B4 fixed). |
 | H0-08 | ⏳ prep done, waiting on user | see `git log --grep H0-08` | `lib/debug-write.js` + `self.debugWrite` (refused unless sync `debugWrites: true`; bypasses mode, respects kill switch/breaker, trips on 403/429/DataDome), `vintedWrites.sendOffer`. User steps below. |
+| H0-05 | ✅ done | see `git log --grep H0-05` | `lib/scheduler.js`, `lib/leads.js`, `lib/backend-client.js` (`/v2/leads/draft`); SW is 162 lines of wiring. B4/B7/B8 fixed. Deleted `render-client.js`, `rate-limiter.js`, `session.js` (+ the `cookies` permission). **User soak pending** (below). |
 | H0-07 | ✅ done | see `git log --grep H0-07` | Migration `0002_v2_core`, `/v2` router, shared schemas + `docs/schemas/*.json`, `v2_opening` structured prompt, floor/content guard, `generate_structured`, `/admin/api-keys`. Deployed 5 Dec: deploy log shows `0001 → 0002_v2_core`; `/v2/settings` 401s on a bad key (so the DB is reachable), OpenAPI lists `/v2/*` with `/events/favourite` deprecated. |
 
 ## How to run the tests
@@ -51,6 +52,14 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 - H0-04: the Msg schema description says `lib/conversations.js`; the module is `lib/messages.js` as the ticket says. Fix the description in `app/schemas/v2.py` with the next backend change.
 - H0-04: the legacy pipeline now reads prior messages through `findConversation` + `getConversation`, so "you already messaged" skips and follow-ups work again; a failed read skips the lead (`conversation_read_error`) rather than guessing.
 
+- H0-05: one-shot alarms are named `<job>:<id>` (`send:<leadId>`), periodic ones by job name. Old `haggle-poll` / `haggle-send-*` alarms are cleared on install/startup.
+- H0-05: sends are spaced cumulatively: each lead's send is `max(now, previous scheduled send) + humanDelay` (5–30 min), so a batch of 5 spans ≥ 20 min, and later polls queue behind earlier ones.
+- H0-05: enrichment (`detected → enriched`) is retried on later polls, max 3 tries, then `skipped: enrich_failed`. A second lead for the same item+buyer is `skipped: duplicate_lead`.
+- H0-05: the send job checks quiet hours **before** drafting (unless the mode is `dry_run`), so no Claude call is wasted at night. Backend 429 → retry in ~3 h; 422 → `skipped: draft_rejected:<reason>` (the backend returns no text to approve); 401 → `skipped: invalid_api_key`; 5xx/network → backoff like a failed re-check.
+- H0-05: `sent` with `dryRun: true` is the dry-run end state. Below-floor drafts in `auto` go to `awaiting_approval` (reason `below_floor`) without a guard entry; `approve` mode goes through the guard's queue (reason `mode_approve`).
+- H0-05: the old sidebar is fed from `leads` (`likesLog`/`pendingQueue` derived in `getSidebarState`) instead of writing `likes_log`; H0-06 replaces it. The state snapshot also carries `leads` and `guard`.
+- H0-05: the session-cookie check is gone: the Vinted client already handles auth (refresh on 401, `auth` errors), and jobs need a Vinted tab anyway.
+
 ## New findings
 - **5 Dec 2026, H0-02 live read-only check** (own tab, keys/counts only; all ✅ in `vinted-api.md` updated):
   - Client headers work as-is on core and gateway; the trap had captured a CSRF on page load.
@@ -65,6 +74,7 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 
 ## Blocked / waiting on the user
 - ~~Render Postgres gone~~ **Resolved 5 Dec:** the April free DB had expired (host no longer resolved). With the user's OK a new free `haggle-db` (Postgres 16, `dpg-dca1d367bikc73fcu5b0-a`) was created; the user set `DATABASE_URL` to its internal URL. **It expires 4 Jan 2027.** Before then: upgrade it to a paid plan or move `DATABASE_URL` to a non-expiring Postgres, or the backend goes down again. The old data (including API keys) is lost; issue a new key with `POST /admin/api-keys`.
+- **User (H0-05 soak):** reload the extension and leave it in dry-run (the default) for a day with a Vinted tab open. `await debugLeads()` in the SW console should show leads with real prices, and dry-run ones with `draft.text`; the Network tab should show no POST to vinted.co.uk. Then set `message.unsolicited` to `approve` (popup/settings) and approve one by hand.
 - **User (H0-08 spike, ≈15 min, writes, you only):** reload the extension, open the SW console, then:
   1. `await chrome.storage.sync.set({debugWrites:true})`
   2. `await debugWrite("openInquiry", {itemId:"…", buyerId:"…"})`: note the response and whether the buyer sees an empty thread.

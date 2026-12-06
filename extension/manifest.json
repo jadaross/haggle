@@ -1,11 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Haggle \u2014 Vinted Sales Agent",
+  "name": "Haggle — Vinted Sales Agent",
   "version": "0.1.0",
   "description": "AI-powered messages to buyers who favourite your Vinted listings.",
   "permissions": [
     "alarms",
-    "cookies",
     "scripting",
     "storage",
     "notifications",
