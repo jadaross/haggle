@@ -65,6 +65,12 @@
     return `<h2 class="section-title">Buyers asked <span class="num muted">${pending.length}</span></h2>${pending.map(card).join("")}`;
   };
 
+  // Keep typed answers across re-renders.
+  (H.extraInput = H.extraInput || []).push((e, ctx) => {
+    const id = e.target?.dataset?.factInput;
+    if (id) (ctx.ui.factDrafts = ctx.ui.factDrafts || {})[id] = e.target.value;
+  });
+
   const baseToday = V.today;
   V.today = (s, ui) => V.factCards(s, ui) + baseToday(s, ui);
 

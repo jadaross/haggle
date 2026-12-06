@@ -47,6 +47,7 @@
       ],
       "js": [
         "lib/presence.js",
+        "content-script/composer.js",
         "content-script/sidebar-util.js",
         "content-script/sidebar-css.js",
         "content-script/sidebar-views.js",

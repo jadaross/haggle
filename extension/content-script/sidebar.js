@@ -159,7 +159,7 @@
     return out;
   };
 
-  const ctx = { send, load, render: () => render(), ui, q, state: () => state, flash: (k, t) => flash(k, t) };
+  const ctx = { send, load, render: () => render(), ui, q, state: () => state, flash: (k, t) => flash(k, t), typing: () => typing(), shadow };
 
   root.addEventListener("click", (e) => {
     const tabBtn = e.target.closest("[data-tab]");
@@ -213,6 +213,7 @@
     render();
   }, true);
   document.addEventListener("keydown", (e) => {
+    if (ui.open && !ui.confirm) for (const f of H.extraKeys || []) if (f(e, ctx)) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.key !== "Escape" || !ui.open) return;
     if (ui.confirm) ui.confirm = null;
     else if (ui.drawer) ui.drawer = null;

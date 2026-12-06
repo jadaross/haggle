@@ -47,7 +47,7 @@ No build step. Load it in Chrome via **Extensions → Load unpacked → select t
 
 Tests: `cd extension && npx vitest run` (Vitest; jsdom for the sidebar and popup).
 
-**Sidebar (H0-06)** is several classic content scripts sharing `window.Haggle`, loaded in order by `manifest.json`: `sidebar-util.js` → `sidebar-css.js` → `sidebar-views.js` (pure `(snapshot, ui) → HTML`) → feature files (`sidebar-facts.js` H1-03, `sidebar-inbox.js` H1-04: they wrap `H.views`, push CSS to `H.extraCss` and click handlers to `H.extraActions[name](el, ctx)`) → `sidebar.js` (Shadow DOM mount + events). UI tests mount the real scripts with `test/sidebar-harness.js`. It talks to the SW only with typed messages (`GET_STATE`, `APPROVE`, `DISCARD`, `SET_MODE`, `SET_KILL_SWITCH`, `RESET_BREAKER`, `SET_QUIET_HOURS`, `SET_BUDGETS`, `SAVE_SETTINGS`, `GET_ITEM_FACTS`, `SAVE_FACT`, `DELETE_FACT`) and re-renders on the single `STATE_UPDATED` broadcast (sent on sync-storage, `guardState` or `leads` changes). Tabs: Today (safety strip, needs-you, dry-run log, recent activity) · Leads · Inbox/Pricing placeholders · Settings. Confirmations (breaker reset, enabling auto) are rendered in the sidebar, never `window.confirm`. Budget overrides can only lower the defaults (clamped in the UI, the SW and the guard).
+**Sidebar (H0-06)** is several classic content scripts sharing `window.Haggle`, loaded in order by `manifest.json`: `sidebar-util.js` → `sidebar-css.js` → `sidebar-views.js` (pure `(snapshot, ui) → HTML`) → feature files (`sidebar-facts.js` H1-03, `sidebar-inbox.js` H1-04: they wrap `H.views`, push CSS to `H.extraCss` and click handlers to `H.extraActions[name](el, ctx)`) → `sidebar.js` (Shadow DOM mount + events). UI tests mount the real scripts with `test/sidebar-harness.js`. It talks to the SW only with typed messages (`GET_STATE`, `APPROVE`, `DISCARD`, `SET_MODE`, `SET_KILL_SWITCH`, `RESET_BREAKER`, `SET_QUIET_HOURS`, `SET_BUDGETS`, `SAVE_SETTINGS`, `GET_ITEM_FACTS`, `SAVE_FACT`, `DELETE_FACT`, `GET_CONVERSATION`, `SEND_REPLY`, `REGENERATE_DRAFT`, `DISMISS_DRAFT`; `content-script/composer.js` sends `USER_COMPOSING`) and re-renders on the single `STATE_UPDATED` broadcast (sent on sync-storage, `guardState` or `leads` changes). Tabs: Today (Buyers asked cards, waiting for you, dry-run log, recent activity) · Leads (row → item fact drawer) · Inbox (H1-04: list, conversation drawer, J/K/Enter/E) · Pricing placeholder · Settings. Confirmations (breaker reset, enabling auto) are rendered in the sidebar, never `window.confirm`. Budget overrides can only lower the defaults (clamped in the UI, the SW and the guard).
 
 ## Architecture
 
@@ -67,7 +67,11 @@ Vinted tab (browser)
        └─ 1 inbox read → threads only for NEW buyer messages (≤ 5 per run; never mark_as_read)
             └─ store `conversations` (awaiting_seller | awaiting_buyer | negotiating | reserved | sold | dormant)
                  ├─ link leads (sent → replied; buyer_waiting_reply → picked up)
-                 ├─ bus event conversation.awaiting_seller (lib/bus.js) for the reply co-pilot
+                 ├─ bus event conversation.awaiting_seller (lib/bus.js) → reply co-pilot (lib/copilot.js, same job)
+                 │    └─ cached thread + item + buyer + facts (+ seller_options only for price talk) → POST next-action
+                 │         └─ draft: auto-eligible → one-shot reply:<convId> after 1–6 min (typing on Vinted cancels) | Inbox tab
+                 │              └─ re-read thread (newer buyer msg → redraft; you replied → discard) → guard.run(message.reply)
+                 │                   └─ POST /v2/messages/append (generated_by haggle, edited, draft_id); conv → awaiting_buyer
                  └─ POST /v2/conversations/upsert + /v2/messages/append (best-effort)
 ```
 
@@ -82,6 +86,8 @@ Vinted tab (browser)
 **`chrome.alarms` instead of `setInterval`** — MV3 service workers are killed after ~30s of inactivity. Alarms survive worker termination and are the only reliable timer in MV3. `lib/scheduler.js` wraps them: periodic jobs re-arm as jittered one-shots, one-shot payloads live in `schedulerPayloads`, a per-alarm mutex in storage stops double runs, and nothing runs while the kill switch is on or the breaker is open. `background/service-worker.js` is wiring only (jobs, message router, debug helpers).
 
 **Facts (`lib/facts.js`, H1-03)** — backend-only client: `getFacts(itemId)` (10 min cache), `saveFact` (PUT, then bus `facts.updated {itemId, key}`), pending questions cached in `factsPending`, and `extractChanged()` (after `refresh-wardrobe`, ≤ 5 changed descriptions from the JSON-LD cache per run; no Vinted reads). `FACT_LABELS` must match `docs/schemas/fact_keys.json` (tested).
+
+**Reply co-pilot (`lib/copilot.js`, H1-04)** — drafts live in `chrome.storage.local` `replyDrafts` (one per conversation: `ready | scheduled | needs_you | no_action | error | stale | dry_run | sent | dismissed | discarded`). It drafts from the thread `pollInbox` cached in `conversationThreads` (no extra read), and reads `seller_options` only for price talk. Auto-send needs all of: `message.reply` mode `auto`, `needsHuman` false, confidence ≥ 0.8, action `reply`, intent in question (no missing facts) / availability / logistics / smalltalk (`autoEligibility`, table-tested). In dry run the same drafts are "sent" through the guard so the dry-run log shows what auto would do. Guard key `reply:${convId}:${basedOnMsgId}`: never two replies to one buyer message. Send + offer runs the H1-05 offer executor (`setOfferExecutor`) before the text.
 
 **Leads (`lib/leads.js`, H0-05)** are a persisted state machine in `chrome.storage.local` `leads` (pruned after 30 days): `detected → enriched → drafted → sent | awaiting_approval | skipped(reason) | discarded`. Poll never writes or drafts. The send job drafts at send time; `belowFloor()` (deterministic, from `intended_discount_pct` and £/% in the text) forces approval in `auto`. `leads.approve(id, text?)` re-runs the guard with `approved: true`; `leads.discard(id)`.
 
@@ -110,7 +116,7 @@ When working on the extension, these are exposed on `self` in the SW console (ch
 
 - `await debugForceQueue()` — take the first favourite notification, rebuild its lead from scratch (bypasses dedup), enrich, draft now and stop at `awaiting_approval` regardless of mode. The fastest way to verify the full pipeline (notifs → item/buyer → backend → lead → sidebar).
 - `await debugForceSend()` — same, but then goes through `guard.run` and respects the mode (dry-run only logs).
-- `await debugLeads()` — all leads, newest first. `await debugConversations()` — the inbox store. `await debugRunJob("poll-leads")` runs a job now (same pause/tab/mutex rules).
+- `await debugLeads()` — all leads, newest first. `await debugConversations()` — the inbox store. `await debugDrafts()` — reply drafts; `await debugDraft("<uuid>")` — redraft one conversation now (backend call; respects the mode, dry run only logs). `await debugRunJob("poll-leads")` runs a job now (same pause/tab/mutex rules).
 - `await debugClear()` — wipe leads, `seen_events`, scheduler payloads/locks and `send:*` alarms. Settings (toggle / API key / modes / floor) survive. Used to reset state between test runs.
 - `await debugVinted("me")`, `await debugVinted("notifications")`, `await debugVinted("allNotifications")`, … — any read-only `vinted.*` call from `lib/vinted-client.js`.
 - `await debugItem("<itemId>")` / `await debugBuyer("<userId>")` — the normalised `Item` (`lib/items.js`: wardrobe + JSON-LD, cached) and `Buyer` (`lib/buyers.js`, fresh read).

@@ -20,6 +20,9 @@ import { getSettings } from "./storage.js";
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 export const CONVS_KEY = "conversations";
+/** Last fetched thread per conversation (normalised, last 40 messages), for the co-pilot (H1-04) without re-reading. */
+export const THREADS_KEY = "conversationThreads";
+const THREAD_KEEP = 40;
 export const MAX_FETCH_PER_RUN = 5;
 export const DORMANT_MS = 14 * DAY;
 export const ACTIVE_PERIOD_MIN = 4;
@@ -69,6 +72,32 @@ export async function getConversations() {
 
 async function saveConversations(map) {
   await chrome.storage.local.set({ [CONVS_KEY]: map });
+}
+
+export async function getThreads() {
+  return (await chrome.storage.local.get(THREADS_KEY))[THREADS_KEY] || {};
+}
+
+/** Cache a normalised thread (from a fetch here or the co-pilot's pre-send re-check). Drops threads older than 14 days. */
+export async function saveThread(conv) {
+  const all = await getThreads();
+  const cutoff = Date.now() - DORMANT_MS;
+  for (const [k, v] of Object.entries(all)) if (v.fetchedAt < cutoff) delete all[k];
+  all[conv.id] = {
+    id: conv.id, transactionId: conv.transactionId ?? null, buyerId: conv.buyerId ?? null, buyerLogin: conv.buyerLogin ?? null,
+    itemIds: conv.itemIds || [], allowReply: conv.allowReply !== false,
+    messages: (conv.messages || []).slice(-THREAD_KEEP), fetchedAt: Date.now(),
+  };
+  await chrome.storage.local.set({ [THREADS_KEY]: all });
+}
+
+/** Patch one stored conversation (e.g. after Haggle replied). */
+export async function patchConversation(id, patch) {
+  const all = await getConversations();
+  if (!all[id]) return null;
+  all[id] = { ...all[id], ...patch, updatedAt: new Date().toISOString() };
+  await saveConversations(all);
+  return all[id];
 }
 
 // ── Scheduling ───────────────────────────────────────────────────────────────
@@ -158,6 +187,7 @@ export async function pollInbox({ notify = defaultNotify } = {}) {
   for (const cand of toFetch) {
     const raw = await vinted.conversation(cand.id);
     const conv = normaliseConversation(raw, { sellerId: me.id });
+    await saveThread(conv);
     const msgs = conv.messages;
     const lastHuman = lastHumanMessage(msgs);
     const lastBuyer = [...msgs].reverse().find((m) => m.role === "buyer");

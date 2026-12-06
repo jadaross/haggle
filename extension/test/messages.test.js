@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as guard from "../lib/guard.js";
 import * as items from "../lib/items.js";
 import {
+  currentOpenOffer,
   _resetUnknownLog, findConversation, getConversation, lastHumanMessage, normaliseConversation,
   normaliseLegacyConversation, normaliseMessage, rememberConversation, toPreviousMessages, whoSpokeLast,
 } from "../lib/messages.js";
@@ -42,8 +43,10 @@ describe("normaliser: main shape (messaging/main/conversations)", () => {
       ["m-0104", "buyer", "text", "[photo]"],
       ["m-0105", "buyer", "offer", ""],
     ]);
-    expect(conv.messages[2].offer).toEqual({ price: 11, currency: "GBP", originalPrice: 12 });
-    expect(conv.messages[5].offer).toEqual({ price: 10, currency: "GBP", originalPrice: 12 });
+    expect(conv.messages[2].offer).toEqual({ price: 11, currency: "GBP", originalPrice: 12, current: false });
+    expect(conv.messages[5].offer).toEqual({ price: 10, currency: "GBP", originalPrice: 12, offerRequestId: "880001", status: 10, current: true });
+    expect(currentOpenOffer(conv.messages)).toEqual({ direction: "buyer", price: 10, offerRequestId: "880001", messageId: "m-0105" });
+    expect(currentOpenOffer(conv.messages.slice(0, 5))).toBeNull(); // the seller's £11 offer is no longer current
     expect(conv.messages[3]).toMatchObject({ senderId: "7000001", conversationId: UUID, createdAt: "2026-12-02T09:00:00Z" });
     for (const m of conv.messages) expect(msgOk(m)).toEqual([]);
   });

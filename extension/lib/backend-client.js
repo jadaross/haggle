@@ -55,8 +55,10 @@ export function upsertConversations({ apiKey, conversations }) {
 }
 
 /** POST /v2/messages/append (H1-01): buyer/seller text and offers only → { received, appended }. */
-export function appendMessages({ apiKey, messages }) {
-  return call("/v2/messages/append", { apiKey, method: "POST", body: { messages } });
+export function appendMessages({ apiKey, messages, generated_by = undefined, edited = undefined, draft_id = undefined }) {
+  // H1-04: a reply Haggle drafted and sent carries generated_by "haggle", edited and the next-action draft_id.
+  const extra = generated_by ? { generated_by, edited: !!edited, draft_id: draft_id || null } : {};
+  return call("/v2/messages/append", { apiKey, method: "POST", body: { messages, ...extra } });
 }
 
 /**

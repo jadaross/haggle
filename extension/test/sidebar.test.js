@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_BUDGETS, DEFAULT_QUIET_HOURS } from "../lib/guard.js";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-const FILES = ["content-script/sidebar-util.js", "content-script/sidebar-css.js", "content-script/sidebar-views.js", "content-script/sidebar.js"];
+import { SIDEBAR_FILES as FILES } from "./sidebar-harness.js";
 const NOW = Date.now();
 const open = [];
 
@@ -117,7 +117,7 @@ describe("sidebar shell", () => {
     expect(rows[2].textContent).toContain("Dry run");
 
     await m.click('[data-tab="inbox"]');
-    expect(m.shadow.querySelector(".placeholder").textContent).toMatch(/Inbox/);
+    expect(m.shadow.querySelector(".placeholder").textContent).toMatch(/No buyers waiting/);
     await m.click('[data-tab="pricing"]');
     expect(m.shadow.querySelector(".placeholder").textContent).toMatch(/Pricing/);
 

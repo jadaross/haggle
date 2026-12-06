@@ -5,6 +5,8 @@
  *   poll-leads        10 min ± 30%  detect favourites → enrich → schedule send (read-only)
  *   refresh-wardrobe  30 min ± 30%  keep the item cache warm
  *   send:<leadId>     one-shot      re-check → draft → guard.run (lib/leads.js)
+ *   poll-inbox        4 min ± 30%   inbox watcher (lib/conversations.js), then the co-pilot drafts (lib/copilot.js)
+ *   reply:<convId>    one-shot      auto-eligible reply after a human delay (lib/copilot.js)
  * Every Vinted write goes through lib/guard.js.
  */
 import { guard, DEFAULT_BUDGETS, DEFAULT_QUIET_HOURS } from "../lib/guard.js";
@@ -15,7 +17,8 @@ import { getItem, getWardrobe } from "../lib/items.js";
 import { getBuyer } from "../lib/buyers.js";
 import { findConversation, getConversation } from "../lib/messages.js";
 import { debugWrite } from "../lib/debug-write.js";
-import { pollInbox, nextInboxDelayMs, getConversations } from "../lib/conversations.js";
+import { pollInbox, nextInboxDelayMs, getConversations, getThreads } from "../lib/conversations.js";
+import * as copilot from "../lib/copilot.js";
 import { getSettings, saveSettings } from "../lib/storage.js";
 import * as facts from "../lib/facts.js";
 
@@ -44,9 +47,22 @@ scheduler.register({
   run: async () => {
     if (!(await getSettings()).enabled) return;
     await pollInbox();
+    await copilot.processEvents();
     await broadcast();
   },
 });
+scheduler.register({
+  name: copilot.REPLY_JOB,
+  run: async (ctx) => {
+    await copilot.runScheduledReply(ctx);
+    await broadcast();
+  },
+});
+
+/** Drafts waiting on a fact the seller just answered are redrafted now (backend only, plus cached reads). */
+function redraftSoon() {
+  copilot.processEvents().then(broadcast).catch((e) => console.warn("[Haggle] co-pilot:", e.message));
+}
 scheduler.register({
   name: "refresh-wardrobe",
   periodMin: 30,
@@ -122,6 +138,47 @@ async function handleGetItemFacts(itemId) {
   return { ok: true, facts: list, item: await itemCard(itemId) };
 }
 
+const INBOX_STATES = new Set(["awaiting_seller", "negotiating"]);
+const LIVE_DRAFT = new Set(["ready", "scheduled", "needs_you", "error", "dry_run"]);
+
+/** Inbox rows (H1-04): conversations waiting for you, longest wait first, with their drafts. */
+async function inboxState(allLeads) {
+  const convs = await getConversations();
+  const drafts = await copilot.getDrafts();
+  const rows = [];
+  for (const c of Object.values(convs)) {
+    const d = drafts[c.id];
+    if (!INBOX_STATES.has(c.state) && !(d && LIVE_DRAFT.has(d.state) && c.lastRole !== "seller")) continue;
+    if (d?.state === "sent" && c.lastRole === "seller") continue;
+    rows.push({
+      convId: c.id, buyer: c.buyerLogin || null, itemId: c.itemIds?.[0] || null, state: c.state,
+      lastBuyerText: c.lastBuyerText || null, lastBuyerMsgAt: c.lastBuyerMsgAt || null,
+      item: d?.item || (c.itemIds?.[0] ? await itemCard(c.itemIds[0], allLeads) : null),
+      draft: d ? {
+        state: d.state, action: d.action, intent: d.intent, replyText: d.replyText, offerPrice: d.offerPrice,
+        needsHuman: d.needsHuman, humanReason: d.humanReason, sendAt: d.sendAt, reason: d.reason, error: d.error,
+        confidence: d.confidence, missingFacts: d.missingFacts || [], wouldAuto: !!d.eligibility?.wouldAuto,
+      } : null,
+    });
+  }
+  rows.sort((a, b) => (Date.parse(a.lastBuyerMsgAt || "") || Infinity) - (Date.parse(b.lastBuyerMsgAt || "") || Infinity));
+  return { rows };
+}
+
+/** The conversation drawer: cached thread (no Vinted read), draft, item, facts. */
+async function handleGetConversation(convId) {
+  const c = (await getConversations())[convId] || null;
+  const t = (await getThreads())[convId] || null;
+  const d = await copilot.getDraft(convId);
+  const itemId = d?.itemId || t?.itemIds?.[0] || c?.itemIds?.[0] || null;
+  const factList = itemId ? await facts.getFacts(itemId).catch(() => []) : [];
+  return {
+    ok: true, convId, buyer: c?.buyerLogin || t?.buyerLogin || null, transactionId: d?.transactionId || t?.transactionId || c?.transactionId || null,
+    messages: (t?.messages || []).filter((m) => m.role !== "system" || m.text).slice(-20),
+    draft: d, item: d?.item || (itemId ? await itemCard(itemId) : null), itemId, facts: factList,
+  };
+}
+
 async function getState() {
   const settings = await getSettings();
   const all = leads.sortedLeads(await leads.getLeads());
@@ -150,6 +207,7 @@ async function getState() {
       executed: newestFirst(await guard.getAuditLog({ status: "executed", limit: 20 })),
     },
     leads: all.slice(0, 200),
+    inbox: await inboxState(all).catch(() => ({ rows: [] })),
     facts: await factsState(all).catch(() => ({ pending: [], labels: facts.FACT_LABELS, common: facts.COMMON_KEYS, defaults: {} })),
   };
 }
@@ -165,7 +223,7 @@ async function broadcast() {
 // Kill switch / modes / breaker changed anywhere (popup, sidebar, guard) → push fresh state.
 let broadcastTimer = null;
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "sync" && !("guardState" in changes) && !(leads.LEADS_KEY in changes) && !(facts.PENDING_KEY in changes)) return;
+  if (area !== "sync" && !("guardState" in changes) && !(leads.LEADS_KEY in changes) && !(facts.PENDING_KEY in changes) && !(copilot.DRAFTS_KEY in changes)) return;
   clearTimeout(broadcastTimer);
   broadcastTimer = setTimeout(() => broadcast().catch(() => {}), 300);
 });
@@ -222,8 +280,14 @@ const ROUTES = {
   SAVE_SETTINGS: (m) => handleSaveSettings(m.settings || {}),
   // Facts (H1-03)
   GET_ITEM_FACTS: (m) => handleGetItemFacts(String(m.itemId)),
-  SAVE_FACT: (m) => facts.saveFact(String(m.itemId), m.key, String(m.answer || "")).then((fact) => ({ ok: true, fact })).finally(broadcast),
+  SAVE_FACT: (m) => facts.saveFact(String(m.itemId), m.key, String(m.answer || "")).then((fact) => { redraftSoon(); return { ok: true, fact }; }).finally(broadcast),
   DELETE_FACT: (m) => facts.deleteFact(String(m.itemId), m.key).then(ok).finally(broadcast),
+  // Reply co-pilot (H1-04)
+  GET_CONVERSATION: (m) => handleGetConversation(String(m.convId)),
+  SEND_REPLY: (m) => copilot.sendDraft(String(m.convId), { text: m.text ?? null, approved: true, offerPrice: m.offerPrice ?? null }).finally(broadcast),
+  REGENERATE_DRAFT: (m) => copilot.regenerate(String(m.convId)).then((r) => ({ ok: r.ok, error: r.error })).finally(broadcast),
+  DISMISS_DRAFT: (m) => copilot.dismiss(String(m.convId)).finally(broadcast),
+  USER_COMPOSING: (m) => copilot.userComposing(String(m.convId)).finally(broadcast),
   // Popup and debug
   "presence.heartbeat": () => guard.recordPresence().then(ok),
   "guard.status": () => guard.getStatus(),
@@ -250,6 +314,8 @@ self.debugForceQueue = () => leads.debugForce({ queue: true }).finally(broadcast
 self.debugForceSend = () => leads.debugForce({ queue: false }).finally(broadcast);
 self.debugLeads = async () => leads.sortedLeads(await leads.getLeads());
 self.debugConversations = async () => Object.values(await getConversations());
+self.debugDrafts = async () => Object.values(await copilot.getDrafts());
+self.debugDraft = (convId) => copilot.draftFor(String(convId), { force: true }).finally(broadcast);
 self.debugRunJob = (name) => scheduler.runNow(name);
 self.debugTripBreaker = async (reason = "debug") => {
   await guard.tripBreaker(reason);
@@ -267,7 +333,8 @@ self.debugFindConversation = (itemId, buyerId) => findConversation({ itemId, buy
 self.debugWrite = (name, args) => debugWrite(name, args);
 self.debugClear = async () => {
   await chrome.storage.local.remove([leads.LEADS_KEY, leads.LAST_SEND_AT_KEY, "seen_events", scheduler.PAYLOADS_KEY, scheduler.LOCKS_KEY, LAST_POLL_KEY, "likes_log", "pending_queue", "daily_count", "last_send_ts"]);
-  for (const a of await chrome.alarms.getAll()) if (a.name.startsWith(`${leads.SEND_JOB}:`) || LEGACY_ALARMS.test(a.name)) await chrome.alarms.clear(a.name);
+  await chrome.storage.local.remove([copilot.DRAFTS_KEY]);
+  for (const a of await chrome.alarms.getAll()) if (a.name.startsWith(`${leads.SEND_JOB}:`) || a.name.startsWith(`${copilot.REPLY_JOB}:`) || LEGACY_ALARMS.test(a.name)) await chrome.alarms.clear(a.name);
   await broadcast();
   return { ok: true };
 };

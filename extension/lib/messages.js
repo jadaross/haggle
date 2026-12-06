@@ -56,11 +56,16 @@ function offerOf(entity) {
   const p = money(entity?.price);
   if (p.amount == null) return null;
   const o = money(entity?.original_price);
-  return {
+  const out = {
     price: p.amount,
     currency: p.currency || entity?.currency || o.currency || "GBP",
     originalPrice: o.amount,
   };
+  // H1-05: buyer offer requests carry an id and a status (10 pending, 20 accepted, 30 declined).
+  if (entity?.offer_request_id != null) out.offerRequestId = String(entity.offer_request_id);
+  if (Number.isInteger(entity?.status)) out.status = entity.status;
+  if (typeof entity?.current === "boolean") out.current = entity.current;
+  return out;
 }
 
 function textOf(kind, entity) {
@@ -144,6 +149,24 @@ const human = (m) => m.role === "buyer" || m.role === "seller";
 /** The last message from the buyer or the seller (skips system/other). */
 export function lastHumanMessage(msgs) {
   for (let i = (msgs || []).length - 1; i >= 0; i--) if (human(msgs[i])) return msgs[i];
+  return null;
+}
+
+/**
+ * The live, undecided offer in a thread (H1-05), or null:
+ * { direction: "buyer"|"seller", price, offerRequestId?, messageId }.
+ * The newest offer message marked current wins; a decided buyer offer (status ≠ 10) is not open.
+ */
+export function currentOpenOffer(msgs) {
+  for (let i = (msgs || []).length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (m.kind !== "offer" || !m.offer || m.offer.current === false) continue;
+    if (m.role === "buyer") {
+      if (m.offer.status != null && m.offer.status !== 10) return null;
+      return { direction: "buyer", price: m.offer.price, offerRequestId: m.offer.offerRequestId || null, messageId: m.id };
+    }
+    if (m.role === "seller") return { direction: "seller", price: m.offer.price, messageId: m.id };
+  }
   return null;
 }
 
