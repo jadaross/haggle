@@ -143,7 +143,21 @@ describe("send:<leadId>", () => {
     expect(audit.at(-1)).toMatchObject({ type: "conversation.open+message", key: "opener:9000001:7000001" });
   });
 
-  it("auto → openInquiry + sendReply through the guard (legacy API by default)", async () => {
+  it("auto → openInquiry + sendReply through the guard on the gateway (the default)", async () => {
+    await guard.setMode("message.unsolicited", "auto");
+    fakeVinted.on("POST", "api.vinted.co.uk/messaging/main/inquiries", { json: { conversation_id: "uuid-100", transaction_id: 6100100 } });
+    fakeVinted.on("POST", "api.vinted.co.uk/messaging/main/conversations/*/replies", { json: { id: "m-1" } });
+    backend.respond = () => ({ status: 200, json: { message_text: "Hi! Still available if you're interested.", intended_discount_pct: null, reasoning: "", prompt_version: "v2_opening", model: "m" } });
+    await pollWithEmptyInbox();
+    await fireSend("n-1001");
+    expect(await leads.getLead("n-1001")).toMatchObject({ state: "sent", dryRun: false, conversationId: "uuid-100", transactionId: "6100100" });
+    const w = fakeVinted.writes();
+    expect(w.map((x) => x.path)).toEqual(["/messaging/main/inquiries", "/messaging/main/conversations/uuid-100/replies"]);
+    expect(w[0].body).toEqual({ item_ids: ["9000001"], receiver_id: "7000001" });
+  });
+
+  it("auto → openInquiry + sendReply on the legacy API when opted in", async () => {
+    await chrome.storage.sync.set({ messagingApi: "legacy" });
     await guard.setMode("message.unsolicited", "auto");
     fakeVinted.on("POST", "core.vinted.co.uk/api/v2/conversations", { json: { code: 0, conversation: { id: 3300100, transaction: { id: 6100100 } } } });
     fakeVinted.on("POST", "core.vinted.co.uk/api/v2/conversations/*/replies", { json: { code: 0, reply: { id: 1 } } });
@@ -218,6 +232,7 @@ describe("send:<leadId>", () => {
 
   it("below floor in auto → awaiting approval; approve sends; discard cancels", async () => {
     await guard.setMode("message.unsolicited", "auto");
+    await chrome.storage.sync.set({ messagingApi: "legacy" });
     backend.respond = () => ({ status: 200, json: { message_text: "I could do £8 for you", intended_discount_pct: null, reasoning: "", prompt_version: "v2_opening", model: "m" } });
     fakeVinted.on("POST", "core.vinted.co.uk/api/v2/conversations", { json: { code: 0, conversation: { id: 3300101 } } });
     fakeVinted.on("POST", "core.vinted.co.uk/api/v2/conversations/*/replies", { json: { code: 0, reply: { id: 2 } } });

@@ -101,10 +101,11 @@ describe("normaliser: legacy v2 shape", () => {
 });
 
 describe("getConversation", () => {
-  it("defaults to the legacy endpoint; 'main' uses the gateway for UUIDs", async () => {
+  it("defaults to the gateway (main) for UUIDs; 'legacy' uses core", async () => {
     chrome._.addTab();
-    expect(MESSAGING_API_DEFAULT).toBe("legacy");
-    expect(await messagingApi()).toBe("legacy");
+    expect(MESSAGING_API_DEFAULT).toBe("main");
+    expect(await messagingApi()).toBe("main");
+    await chrome.storage.sync.set({ messagingApi: "legacy" });
     await getConversation(UUID);
     expect(fakeVinted.requests.at(-1).host).toBe("core.vinted.co.uk");
     await chrome.storage.sync.set({ messagingApi: "main" });
@@ -160,7 +161,8 @@ describe("write wrappers: both messagingApi paths", () => {
     expect(read.path).toBe("/messaging/main/conversations/uuid-new/mark_as_read");
   });
 
-  it("legacy (the default): core conversations + replies", async () => {
+  it("legacy (opt-in): core conversations + replies", async () => {
+    await chrome.storage.sync.set({ messagingApi: "legacy" });
     chrome._.addTab();
     fakeVinted.on("POST", "core.vinted.co.uk/api/v2/conversations", { json: { code: 0, conversation: { id: 3300009, transaction: { id: 6100009 } } } });
     fakeVinted.on("POST", "core.vinted.co.uk/api/v2/conversations/*/replies", { json: { code: 0, reply: { id: 55 } } });

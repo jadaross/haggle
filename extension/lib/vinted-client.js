@@ -287,11 +287,12 @@ export const vinted = {
 // ── Writes (each used ONLY inside guard.run; added by H0-04, H1-05, H2-01) ───
 
 /**
- * Which messaging implementation writes use (H0-04). "legacy" (core
- * /api/v2/conversations, the shape Haggle has always sent with) until H0-08
- * proves "main" (gateway /messaging/main/*) works live.
+ * Which messaging implementation writes use (H0-04). "main" (gateway
+ * /messaging/main/*) since H0-08 verified every write live on 6 Dec 2026:
+ * openInquiry, sendReply, sendOffer, markRead. "legacy" (core /api/v2/conversations)
+ * stays available via sync `messagingApi: "legacy"`.
  */
-export const MESSAGING_API_DEFAULT = "legacy";
+export const MESSAGING_API_DEFAULT = "main";
 export async function messagingApi() {
   const { messagingApi: v } = await chrome.storage.sync.get({ messagingApi: MESSAGING_API_DEFAULT });
   return v === "main" ? "main" : "legacy";
