@@ -226,7 +226,8 @@ async function sendNote(leadId, p) {
     const seller = sellerParams(settings, lead.itemId);
     const d = await draftLead({
       apiKey: settings.api_key, leadId: `${leadId}:offer_note`, item: r.item, buyer,
-      seller: { floor_pct: seller.floor_pct, persona: seller.persona }, variant: "offer_note", offerPrice: price,
+      seller: { floor_pct: seller.floor_pct, persona: seller.persona, ...(seller.voice_examples ? { voice_examples: seller.voice_examples } : {}) },
+      variant: "offer_note", offerPrice: price,
     });
     text = d.message_text;
   } catch (e) {

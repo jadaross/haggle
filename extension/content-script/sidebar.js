@@ -117,6 +117,7 @@
         enabled: !!q('[data-setting="enabled"]')?.checked,
         globalFloorPct: 100 - Number(q('[data-setting="maxDiscount"]')?.value || 25),
         persona: q('[data-setting="persona"]')?.value.trim() || "",
+        voiceExamples: (q('[data-setting="voiceExamples"]')?.value || "").split("\n").map((l) => l.trim()).filter(Boolean),
       };
       const key = q('[data-setting="apiKey"]')?.value.trim();
       if (key) settings.apiKey = key;

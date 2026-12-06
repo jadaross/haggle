@@ -92,7 +92,7 @@ async def test_append_completes_a_haggle_draft(client, api_key, db, fake_claude)
     assert len(rows) == 1
     row = rows[0]
     assert (str(row.id), row.vinted_message_id, row.generated_by, row.edited, row.prompt_version, row.text) == (
-        draft_id, "m-0300", "haggle", True, "v1_reply", "Yes, still available! Posting tomorrow"
+        draft_id, "m-0300", "haggle", True, "v2_reply", "Yes, still available! Posting tomorrow"
     )
     assert row.sent_at is not None
     # the inbox watcher later appends the same message as human: ignored
@@ -113,7 +113,7 @@ async def test_append_draft_after_watcher_stored_it(client, api_key, db, fake_cl
     await client.post("/v2/messages/append", headers=H, json={"messages": [sent]})  # watcher first
     await client.post("/v2/messages/append", headers=H, json={"messages": [sent], "generated_by": "haggle", "draft_id": draft_id})
     rows = (await db.execute(select(MessageLog))).scalars().all()
-    assert [(r.vinted_message_id, r.generated_by, r.edited, r.prompt_version) for r in rows] == [("m-0301", "haggle", False, "v1_reply")]
+    assert [(r.vinted_message_id, r.generated_by, r.edited, r.prompt_version) for r in rows] == [("m-0301", "haggle", False, "v2_reply")]
 
 
 async def test_append_haggle_without_draft(client, api_key, db):

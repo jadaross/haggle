@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.models import ApiKey, Buyer as BuyerRow, Item as ItemRow, Lead
-from app.prompts import v2_bundle_opener, v2_offer_note, v2_opening
+from app.prompts import style, v2_bundle_opener, v2_offer_note, v2_opening
 from app.schemas.v2 import Buyer, BundleTier, DraftRequest, Item
 from app.services import claude_service, rate_limiter
 from app.services.event_processor import ProcessingError
@@ -51,8 +51,11 @@ _EM_DASH = re.compile(r"\s*[—–]\s*")
 
 
 def tidy(text: str) -> str:
-    """Style fixes that don't need a regeneration."""
-    return _EM_DASH.sub(", ", text).strip()
+    """Style fixes that don't need a regeneration: dashes become commas, emojis go."""
+    text = _EM_DASH.sub(", ", text)
+    text = style.EMOJI.sub("", text)
+    text = re.sub(r"(£\d+)\.00\b", r"\1", text)  # £24.00 → £24
+    return re.sub(r"[ \t]{2,}", " ", text).strip()
 
 
 def prices_in_text(text: str, list_price: float, bundle_pcts: set[float]) -> list[float]:
@@ -310,9 +313,11 @@ async def draft_for_lead(db: AsyncSession, api_key: ApiKey, req: DraftRequest) -
         retry = lambda reason: v2_opening.retry_feedback(reason, floor)  # noqa: E731
         check_fn = lambda data: check_draft(data, item=req.item, floor=floor, bundle_tiers=tiers)  # noqa: E731
 
+    base_prompt += style.voice_block(seller.voice_examples) + style.variation(req.lead_id, greet=not messages)
     prompt = base_prompt
     check: CheckResult | None = None
     result = None
+    stiff_ok = None  # a valid first draft that only failed on style, kept if the rewrite breaks a real rule
     attempts = 0
     for attempts in (1, 2):
         try:
@@ -330,10 +335,17 @@ async def draft_for_lead(db: AsyncSession, api_key: ApiKey, req: DraftRequest) -
             raise ProcessingError("generation_failed", e.kind, status_code=502) from e
         check = check_fn(result.data)
         if check.ok:
-            break
+            stiff = style.stiff_phrases(tidy(str(result.data.get("message_text") or "")))
+            if not stiff or attempts == 2:
+                break  # a stiff phrase earns one rewrite, never a dropped lead
+            stiff_ok = (result, check)
+            prompt = base_prompt + style.style_feedback(stiff)
+            continue
         prompt = base_prompt + retry(check.reason or "")
 
     assert check is not None and result is not None
+    if not check.ok and stiff_ok is not None:
+        result, check = stiff_ok
     if not check.ok:
         lead.state, lead.reason = "draft_rejected", check.reason
         await db.commit()

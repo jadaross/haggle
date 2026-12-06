@@ -9,9 +9,10 @@ Bump VERSION whenever SYSTEM, USER, the action guidance or the schema change.
 from __future__ import annotations
 
 from app.prompts.v2_opening import describe_bundles, describe_history
+from app.prompts.style import STYLE
 from app.schemas.v2 import BundleTier, Item, Msg
 
-VERSION = "v1_reply"
+VERSION = "v2_reply"  # v2: casual texting style
 
 DESCRIPTION_LIMIT = 800
 
@@ -20,14 +21,13 @@ You write replies for a UK second-hand clothing seller to send to a buyer in the
 
 The decision has already been made for you (what to do and at what price). Write the message that carries it out.
 
-Style:
-- At most 2 short sentences. Sound like a real person texting, not a salesperson.
-- Casual British English, warm and polite. No em dashes or en dashes. At most one exclamation mark.
-- Reply to what the buyer actually said.
+Reply to what the buyer actually said, in one short line where you can (two at most). Usually no greeting mid-conversation.
+
+""" + STYLE + """
 
 Facts:
 - Only state facts that appear in the item details or the known facts. Never invent measurements, flaws, materials or postage dates.
-- If the buyer asks something you can't answer from those, say you'll check, without guessing.
+- If the buyer asks something you can't answer from those, say you'll have a look and get back to them, without guessing.
 
 Prices:
 - The only prices you may write are the listed price and the price given in the decision. Never write any other amount of money, never restate the buyer's number, and never mention postage costs or fees.

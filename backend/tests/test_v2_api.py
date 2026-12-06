@@ -97,7 +97,7 @@ async def test_draft_happy_path(client, api_key, fake_claude, db):
     body = r.json()
     assert body["message_text"] == "Hey! Could do £26 if you're keen"
     assert body["intended_discount_pct"] == 13.3
-    assert body["prompt_version"] == "v2_opening" and body["model"] == settings.model_draft
+    assert body["prompt_version"] == "v3_opening" and body["model"] == settings.model_draft
     assert "Floor £24.00" in body["reasoning"]
     call = fake_claude.calls[0]
     assert call["model"] == settings.model_draft and "Listed price: £30.00" in call["user"]

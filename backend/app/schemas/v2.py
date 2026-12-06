@@ -11,7 +11,7 @@ Request/response envelopes (lead_id, seller, …) are snake_case, as in the tick
 """
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
@@ -110,6 +110,9 @@ class SellerConfig(BaseModel):
     floor_pct: int = Field(..., ge=50, le=100)
     persona: str | None = Field(default=None, max_length=500)
     bundle_tiers: list[BundleTier] | None = Field(default=None, max_length=5)
+    voice_examples: list[Annotated[str, Field(max_length=300)]] | None = Field(
+        default=None, max_length=10, description="The seller's own past messages; drafts match their voice."
+    )
 
 
 class ConversationIn(BaseModel):
@@ -325,6 +328,9 @@ class NextActionSeller(BaseModel):
     bundle_tiers: list[BundleTier] | None = Field(default=None, max_length=5)
     max_concessions: int = Field(default=3, ge=0, le=10)
     round_to: float = Field(default=0.5, ge=0, le=5)
+    voice_examples: list[Annotated[str, Field(max_length=300)]] | None = Field(
+        default=None, max_length=10, description="The seller's own past messages; drafts match their voice."
+    )
 
 
 class OfferBounds(BaseModel):

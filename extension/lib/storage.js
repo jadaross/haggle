@@ -19,6 +19,7 @@ const SYNC_DEFAULTS_FETCH = {
   floor_pct: null,
   // chrome.storage.sync.get(defaults) returns only these keys: every setting must be listed.
   persona: "",
+  voiceExamples: [], // messages the seller wrote themselves; drafts copy their voice (≤ 10, ≤ 300 chars each)
   // H1-05 negotiation
   autoAcceptPct: 95,
   maxConcessions: 3,
@@ -162,4 +163,16 @@ export async function updateLikeEventStatus(id, status, reasoning = "") {
     agentStatus: status,
     ...(reasoning ? { agentReasoning: reasoning } : {}),
   });
+}
+
+export const VOICE_MAX = 10;
+export const VOICE_CHARS = 300;
+
+/** The seller's own example messages, cleaned for the backend (null when there are none). */
+export function voiceExamples(settings) {
+  const list = (Array.isArray(settings.voiceExamples) ? settings.voiceExamples : [])
+    .map((s) => String(s ?? "").trim().slice(0, VOICE_CHARS))
+    .filter(Boolean)
+    .slice(0, VOICE_MAX);
+  return list.length ? list : null;
 }

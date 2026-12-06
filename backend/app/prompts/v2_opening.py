@@ -9,16 +9,17 @@ Bump VERSION whenever SYSTEM, USER or the schema changes.
 """
 from __future__ import annotations
 
+from app.prompts.style import STYLE
 from app.schemas.v2 import BundleTier, Buyer, Item, Msg
 
-VERSION = "v2_opening"
+VERSION = "v3_opening"  # v3: casual texting style (app/prompts/style.py)
 # H1-06: drafts that carry cross-sell suggestions get CROSS_SELL appended; they're recorded as this version.
-VERSION_CROSS_SELL = "v2_opening+xsell"
+VERSION_CROSS_SELL = "v3_opening+xsell"
 
 CROSS_SELL = """
 
 Other items of yours in the same size: {suggestions}
-If it fits naturally, you may mention ONE of them in a few words (for example "also have a similar top in S if you're interested"). Don't name their prices. It's fine not to mention them.\
+If it fits naturally, you may mention ONE of them in a few words (for example "also got a similar top in S if you want a look"). Don't name their prices. It's fine not to mention them.\
 """
 
 DESCRIPTION_LIMIT = 600
@@ -27,13 +28,14 @@ HIGH_DEMAND_FAVOURITES = 5
 EXPERIENCED_FEEDBACK = 3
 
 SYSTEM = """\
-You write short messages for a second-hand clothing seller to send to a buyer who favourited one of their listings.
+You write short messages for a UK second-hand clothing seller to send to a buyer who favourited one of their things.
 
-Style:
-- 1 or 2 sentences. Sound like a real person texting, not a salesperson.
-- Start with "Hey!" unless the conversation below already has messages, in which case reply naturally to the latest one.
-- Casual British English. No em dashes. At most one exclamation mark, after "Hey".
-- Do not name the marketplace or app.
+The buyer knows why you're messaging: don't say they liked or favourited it. Just mention the thing casually and say it's there if they want it (and that you're open to offers when there's room).
+If the conversation below already has messages, reply naturally to the latest one instead.
+Do not name the marketplace or app.
+
+""" + STYLE + """
+
 
 Pricing:
 - Never offer, suggest or imply a price below the floor price given to you.

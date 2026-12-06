@@ -23,7 +23,7 @@ import { getConversation, lastHumanMessage, currentOpenOffer } from "./messages.
 import { getConversations, getThreads, saveThread, patchConversation } from "./conversations.js";
 import { nextAction, appendMessages, BackendError } from "./backend-client.js";
 import { factsForRequest } from "./facts.js";
-import { getSettings } from "./storage.js";
+import { getSettings, voiceExamples } from "./storage.js";
 import { emit, drain } from "./bus.js";
 import { offerTypeFor, offerAutoEligible } from "./offer-policy.js";
 
@@ -112,6 +112,8 @@ export function sellerParams(settings, itemId = null) {
     round_to: [0, 0.5, 1, 5].includes(Number(settings.roundTo)) ? Number(settings.roundTo) : 0.5,
   };
   if (Array.isArray(settings.bundleTiers) && settings.bundleTiers.length) seller.bundle_tiers = settings.bundleTiers;
+  const voice = voiceExamples(settings);
+  if (voice) seller.voice_examples = voice;
   return seller;
 }
 

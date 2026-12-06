@@ -24,7 +24,7 @@ import * as copilot from "../lib/copilot.js";
 import * as negotiator from "../lib/negotiator.js"; // also plugs the offer step into the co-pilot
 import * as ladder from "../lib/ladder.js"; // also hooks into leads (after the opener) and the inbox (cancellation)
 import { putSettings } from "../lib/backend-client.js";
-import { getSettings, saveSettings } from "../lib/storage.js";
+import { getSettings, saveSettings, voiceExamples } from "../lib/storage.js";
 import * as facts from "../lib/facts.js";
 
 const LAST_POLL_KEY = "last_poll_ts";
@@ -230,6 +230,7 @@ async function getState() {
   return {
     settings: {
       enabled: !!settings.enabled, apiKeySet: !!key, apiKeyTail: key.slice(-4), globalFloorPct: settings.globalFloorPct || 75, persona: settings.persona || "",
+      voiceExamples: Array.isArray(settings.voiceExamples) ? settings.voiceExamples : [],
       autoAcceptPct: settings.autoAcceptPct ?? 95, maxConcessions: settings.maxConcessions ?? 3, roundTo: settings.roundTo ?? 0.5, itemOverrides: settings.itemOverrides || {},
       ladderOffer: ladder.offerStep(settings), bundleWindowHours: settings.bundleWindowHours ?? 6, crossSell: !!settings.crossSell,
     },
@@ -263,7 +264,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 const SETTINGS_MAP = {
-  apiKey: "api_key", globalFloorPct: "globalFloorPct", enabled: "enabled", persona: "persona",
+  apiKey: "api_key", globalFloorPct: "globalFloorPct", enabled: "enabled", persona: "persona", voiceExamples: "voiceExamples",
   autoAcceptPct: "autoAcceptPct", maxConcessions: "maxConcessions", roundTo: "roundTo", // H1-05
   bundleWindowHours: "bundleWindowHours", crossSell: "crossSell", // H1-06
 };
@@ -288,6 +289,7 @@ async function handleSaveSettings(s) {
   for (const [k, v] of Object.entries(SETTINGS_MAP)) if (s[k] !== undefined) patch[v] = s[k];
   if (patch.globalFloorPct !== undefined) patch.globalFloorPct = clampInt(patch.globalFloorPct, 50, 100, 75);
   if (patch.persona !== undefined) patch.persona = String(patch.persona).slice(0, 500);
+  if (patch.voiceExamples !== undefined) patch.voiceExamples = voiceExamples({ voiceExamples: patch.voiceExamples }) || [];
   if (patch.autoAcceptPct !== undefined) patch.autoAcceptPct = clampInt(patch.autoAcceptPct, 50, 100, 95);
   if (patch.maxConcessions !== undefined) patch.maxConcessions = clampInt(patch.maxConcessions, 0, 10, 3);
   if (patch.roundTo !== undefined) patch.roundTo = ROUND_STEPS.includes(Number(patch.roundTo)) ? Number(patch.roundTo) : 0.5;

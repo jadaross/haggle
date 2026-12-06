@@ -267,6 +267,8 @@
         <input id="haggle-max-discount" class="settings-range" type="range" min="0" max="50" step="1" value="${discount}" data-setting="maxDiscount">
         <label class="settings-label" for="haggle-persona">Persona (how you write)</label>
         <textarea id="haggle-persona" class="settings-textarea" data-setting="persona" maxlength="500" placeholder="e.g. friendly, short, uses first names">${esc(st.persona || "")}</textarea>
+        <label class="settings-label" for="haggle-voice">My voice <span class="muted">(up to 10 messages you've sent, one per line)</span></label>
+        <textarea id="haggle-voice" class="settings-textarea" data-setting="voiceExamples" rows="5" placeholder="hiya yeah still got it x&#10;can do £10 if you want&#10;no worries x">${esc((st.voiceExamples || []).join("\n"))}</textarea>
         <button class="btn btn-primary" data-action="save-settings">Save</button>
         <div class="form-msg" data-msg="settings" role="status">${esc(ui.flash?.settings || "")}</div>
       </section>

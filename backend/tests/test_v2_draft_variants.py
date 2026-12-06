@@ -19,7 +19,7 @@ def item(id, title, price, **kw):
 
 def test_versions():
     assert (v2_offer_note.VERSION, v2_bundle_opener.VERSION, v2_opening.VERSION_CROSS_SELL) == (
-        "v2_offer_note", "v2_bundle_opener", "v2_opening+xsell"
+        "v3_offer_note", "v3_bundle_opener", "v3_opening+xsell"
     )
 
 
@@ -29,9 +29,9 @@ async def test_offer_note(client, api_key, fake_claude):
     fake_claude.structured_queue.append(reply("Sent you a little discount if you're still keen 🙂"))
     r = await client.post("/v2/leads/draft", headers=H, json=draft_request("n-1:offer", variant="offer_note", offer_price=27))
     assert r.status_code == 200, r.text
-    assert r.json()["prompt_version"] == "v2_offer_note"
+    assert r.json()["prompt_version"] == "v3_offer_note"
     call = fake_claude.calls[0]
-    assert call["prompt_version"] == "v2_offer_note" and "Offer just sent: £27.00" in call["user"]
+    assert call["prompt_version"] == "v3_offer_note" and "Offer just sent: £27.00" in call["user"]
     assert call["system"] == v2_offer_note.SYSTEM
 
 
@@ -63,7 +63,7 @@ async def test_bundle_opener(client, api_key, fake_claude):
     fake_claude.structured_queue.append({"message_text": "Hey! Saw you liked a few of mine, I do 10% off 2 or more"})
     r = await client.post("/v2/leads/draft", headers=H, json=draft_request("b-1", variant="bundle_opener", items=BUNDLE))
     assert r.status_code == 200, r.text
-    assert r.json()["prompt_version"] == "v2_bundle_opener"
+    assert r.json()["prompt_version"] == "v3_bundle_opener"
     user = fake_claude.calls[0]["user"]
     assert "Linen shirt (Zara, M), £12.00" in user and "2+ items 10% off" in user
     assert user.index("Levi's 501 jeans") < user.index("Wool scarf") < user.index("Linen shirt")  # dearest first
@@ -93,12 +93,12 @@ async def test_cross_sell_suggestions(client, api_key, fake_claude):
     fake_claude.structured_queue.append(reply("Hey! Still available, also have a similar shirt in M"))
     sugg = [item("9000005", "Oxford shirt", 15, brand="Uniqlo")]
     r = await client.post("/v2/leads/draft", headers=H, json=draft_request("n-x", suggestions=sugg))
-    assert r.json()["prompt_version"] == "v2_opening+xsell"
+    assert r.json()["prompt_version"] == "v3_opening+xsell"
     assert "Other items of yours in the same size: Oxford shirt (Uniqlo)" in fake_claude.calls[0]["user"]
 
 
 async def test_no_suggestions_keeps_the_plain_opener(client, api_key, fake_claude):
     fake_claude.structured_queue.append(reply("Hey! Still available"))
     r = await client.post("/v2/leads/draft", headers=H, json=draft_request("n-y"))
-    assert r.json()["prompt_version"] == "v2_opening"
+    assert r.json()["prompt_version"] == "v3_opening"
     assert "Other items of yours" not in fake_claude.calls[0]["user"]

@@ -60,4 +60,4 @@ def test_system_prompt_rules():
     for rule in ("No em dashes", "Do not name the marketplace", "contact details", "below the floor"):
         assert rule in s
     assert "—" not in s
-    assert v2_opening.VERSION == "v2_opening"
+    assert v2_opening.VERSION == "v3_opening"

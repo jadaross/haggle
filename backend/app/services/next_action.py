@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.models import ApiKey, MessageLog, Offer
-from app.prompts import fact_keys, v1_classify, v1_reply
+from app.prompts import fact_keys, style, v1_classify, v1_reply
 from app.schemas.v2 import BundleTier, FactIn, Msg, NextActionRequest
 from app.services import claude_service, facts, negotiation_policy as policy
 from app.services.drafts import _CONTACT_PATTERNS, prices_in_text, tidy, upsert_buyers, upsert_items
@@ -30,6 +30,7 @@ from app.services.event_processor import ProcessingError
 PROMPT_VERSION = f"{v1_classify.VERSION}+{v1_reply.VERSION}"
 MAX_REPLY_CHARS = 600
 _DASHES = ("—", "–")
+STIFF = "stiff phrase: "
 
 # ── Validation ───────────────────────────────────────────────────────────────
 
@@ -45,6 +46,7 @@ def validate_reply(text: str, *, offer_price: float | None, list_price: float, b
         problems.append("em dash")
     if any(p.search(text) for p in _CONTACT_PATTERNS):
         problems.append("contact details, links or platform names")
+    problems += [STIFF + s for s in style.stiff_phrases(text)]
     allowed = [list_price] + ([offer_price] if offer_price is not None else [])
     bundle_pcts = {t.discount_pct for t in (bundle_tiers or [])}
     stray = [p for p in prices_in_text(text, list_price, bundle_pcts) if all(abs(p - a) > policy.EPS for a in allowed)]
@@ -155,6 +157,12 @@ class Reply:
     attempts: int
 
 
+def _variation_seed(req: NextActionRequest) -> str:
+    """The buyer message being answered: a redraft of the same reply keeps its sign-off."""
+    last = req.messages[-1] if req.messages else None
+    return f"{req.item.id}:{getattr(last, 'id', '') or ''}:{getattr(last, 'text', '') or ''}"
+
+
 async def write_reply(
     req: NextActionRequest, *, action: str, offer_price: float | None, persona: str | None, tiers: list[BundleTier] | None
 ) -> Reply:
@@ -167,8 +175,9 @@ async def write_reply(
         offer_price=offer_price,
         persona=persona,
         bundle_tiers=tiers,
-    )
+    ) + style.voice_block(req.seller.voice_examples) + style.variation(_variation_seed(req), greet=False)
     prompt, problems, text, model = base, [], "", None
+    stiff_ok: str | None = None  # a first reply that only sounded stiff, kept if the rewrite breaks a real rule
     for attempt in (1, 2):
         try:
             res = await asyncio.to_thread(
@@ -183,15 +192,18 @@ async def write_reply(
         except claude_service.StructuredGenerationError as e:
             raise ProcessingError("generation_failed", f"reply: {e.kind}", status_code=502) from e
         model = res.model
-        text = str(res.data.get("reply_text") or "").strip()
+        text = tidy(str(res.data.get("reply_text") or ""))  # dashes → commas, emojis removed
         problems = validate_reply(text, offer_price=offer_price, list_price=req.item.price, bundle_tiers=tiers)
-        if not problems:
-            return Reply(text, [], model, attempt)
-        if problems == ["em dash"]:
-            fixed = tidy(text)
-            if not validate_reply(fixed, offer_price=offer_price, list_price=req.item.price, bundle_tiers=tiers):
-                return Reply(fixed, [], model, attempt)
-        prompt = base + v1_reply.retry_feedback(problems, offer_price, req.item.price)
+        hard = [p for p in problems if not p.startswith(STIFF)]
+        if not problems or (not hard and attempt == 2):
+            return Reply(text, [], model, attempt)  # a stiff phrase earns one rewrite, never a needs_human
+        if not hard:
+            stiff_ok = text
+            prompt = base + style.style_feedback([p[len(STIFF):] for p in problems])
+        else:
+            prompt = base + v1_reply.retry_feedback(hard, offer_price, req.item.price)
+    if stiff_ok is not None:
+        return Reply(stiff_ok, [], model, 2)
     return Reply(None, problems, model, 2)
 
 

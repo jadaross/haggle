@@ -144,6 +144,13 @@ describe("send:<leadId>", () => {
     expect(audit.at(-1)).toMatchObject({ type: "conversation.open+message", key: "opener:9000001:7000001" });
   });
 
+  it("the seller's voice examples go with the opener draft", async () => {
+    await chrome.storage.sync.set({ voiceExamples: ["hiya yeah still got it x", "  "] });
+    await pollWithEmptyInbox();
+    await fireSend("n-1001");
+    expect(backend.calls[0].body.seller).toMatchObject({ floor_pct: 80, voice_examples: ["hiya yeah still got it x"] });
+  });
+
   it("auto → openInquiry + sendReply through the guard on the gateway (the default)", async () => {
     await guard.setMode("message.unsolicited", "auto");
     fakeVinted.on("POST", "api.vinted.co.uk/messaging/main/inquiries", { json: { conversation_id: "uuid-100", transaction_id: 6100100 } });

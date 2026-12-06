@@ -116,7 +116,7 @@ async def test_models_and_prompts(fake_claude):
     assert reply_call["model"] == "claude-sonnet-5-5" and reply_call["prompt_version"] == v1_reply.VERSION
     assert "Price to use: £28.50" in reply_call["user"] and "Chatty" in reply_call["user"]
     assert "buyer_7000001" not in classify_call["user"] + reply_call["user"]  # usernames never go to Claude
-    assert out["prompt_version"] == "v1_classify+v1_reply"
+    assert out["prompt_version"] == "v1_classify+v2_reply"
     assert out["offer_price"] == 28.5 and out["action"] == "counter_offer"
 
 
@@ -173,7 +173,7 @@ async def test_endpoint_persists_draft_and_planned_offer(client, api_key, db, fa
     out = r.json()
     assert out["action"] == "counter_offer" and out["offer_price"] == 28.5 and out["draft_id"]
     log = (await db.execute(select(MessageLog))).scalar_one()
-    assert (log.direction, log.generated_by, log.kind, log.offer_price_minor, log.prompt_version) == ("out", "haggle", "offer", 2850, "v1_reply")
+    assert (log.direction, log.generated_by, log.kind, log.offer_price_minor, log.prompt_version) == ("out", "haggle", "offer", 2850, "v2_reply")
     assert log.sent_at is None and log.vinted_message_id is None and str(log.id) == out["draft_id"]
     offer = (await db.execute(select(Offer))).scalar_one()
     assert (offer.status, offer.direction, offer.action, offer.price_minor, offer.transaction_id, offer.conversation_id) == (

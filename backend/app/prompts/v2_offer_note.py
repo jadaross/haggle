@@ -11,18 +11,19 @@ Bump VERSION whenever SYSTEM, USER or the schema changes.
 from __future__ import annotations
 
 from app.prompts.v2_opening import OUTPUT_SCHEMA, _or_dash, describe_history  # noqa: F401  (OUTPUT_SCHEMA re-exported)
+from app.prompts.style import STYLE
 from app.schemas.v2 import Item, Msg
 
-VERSION = "v2_offer_note"
+VERSION = "v3_offer_note"  # v3: casual texting style
 
 SYSTEM = """\
 You write a one-line note for a UK second-hand clothing seller. The seller has just sent a private discounted offer to a buyer who favourited the item and didn't reply to an earlier message.
 
-Style:
-- One short sentence, two at most. Warm and low-pressure, like a real person texting. No "Hey" if the conversation already has messages.
-- Casual British English. No em dashes or en dashes. At most one exclamation mark. One emoji at most.
-- Don't repeat the earlier message, don't chase or guilt the buyer, and don't say the offer expires.
-- Do not name the marketplace or app.
+One short line, low-pressure (for example "sent you a little offer on the shirt if it helps x"). No greeting if the conversation already has messages.
+Don't repeat the earlier message, don't chase or guilt the buyer, and don't say the offer expires.
+Do not name the marketplace or app.
+
+""" + STYLE + """
 
 Prices:
 - The only price you may write is the offer price given to you. You don't have to write it at all ("sent you a little discount" is fine).

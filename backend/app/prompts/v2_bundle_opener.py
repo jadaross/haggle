@@ -10,22 +10,22 @@ Bump VERSION whenever SYSTEM, USER or the schema changes.
 from __future__ import annotations
 
 from app.prompts.v2_opening import _or_dash, describe_bundles, describe_buyer
+from app.prompts.style import STYLE
 from app.schemas.v2 import BundleTier, Buyer, Item
 
-VERSION = "v2_bundle_opener"
+VERSION = "v3_bundle_opener"  # v3: casual texting style
 MAX_ITEMS = 10
 
 SYSTEM = """\
 You write a short message for a UK second-hand clothing seller to a buyer who favourited several of their listings.
 
-Style:
-- 1 or 2 sentences, starting with "Hey!". Sound like a real person texting, not a salesperson.
-- Casual British English. No em dashes or en dashes. At most one exclamation mark, after "Hey".
-- Say you noticed they liked a few of your things. You may name one or two items briefly; don't list them all.
-- Do not name the marketplace or app.
+Mention lightly that they like a few of your bits (for example "saw you like a few bits"), never "I noticed". You may name one or two things casually; don't list them all.
+Do not name the marketplace or app.
+
+""" + STYLE + """
 
 Prices:
-- If bundle discounts are listed, mention the best fitting one as a percentage (for example "I do 10% off 2 or more").
+- If bundle discounts are listed, mention the best fitting one as a percentage (for example "I do 10% off if you bundle 2 or more").
 - If no bundle discounts are listed, don't promise a discount; you may say you're happy to do a deal on a bundle.
 - Never write any other price, amount or percentage.
 

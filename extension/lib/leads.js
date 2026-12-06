@@ -24,7 +24,7 @@ import { findConversation, getConversation, rememberConversation, whoSpokeLast }
 import { draftLead, BackendError } from "./backend-client.js";
 import { touchCapReason, recordTouch } from "./touches.js";
 import { filterNewFavouriteEvents } from "./deduplicator.js";
-import { markEventSeen, getSettings } from "./storage.js";
+import { markEventSeen, getSettings, voiceExamples } from "./storage.js";
 import * as scheduler from "./scheduler.js";
 
 const MIN = 60_000;
@@ -358,6 +358,8 @@ export async function sendLead(leadId, ctx = null, { forceApproval = false } = {
   let d;
   try {
     const seller = { floor_pct: floorPct, persona: settings.persona || null };
+    const voice = voiceExamples(settings);
+    if (voice) seller.voice_examples = voice;
     if (isBundle) {
       seller.bundle_tiers = await bundleTiers(settings);
       d = await draftLead({ apiKey: settings.api_key, leadId: lead.id, item, buyer, seller, variant: "bundle_opener", items });
