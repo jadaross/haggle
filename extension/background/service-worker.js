@@ -7,6 +7,7 @@
  *   send:<leadId>     one-shot      re-check → draft → guard.run (lib/leads.js)
  *   poll-inbox        4 min ± 30%   inbox watcher (lib/conversations.js), then the co-pilot drafts (lib/copilot.js)
  *   reply:<convId>    one-shot      auto-eligible reply after a human delay (lib/copilot.js)
+ *   unreserve:<tid>   one-shot      release a reservation after 48 h if unpaid (lib/negotiator.js)
  * Every Vinted write goes through lib/guard.js.
  */
 import { guard, DEFAULT_BUDGETS, DEFAULT_QUIET_HOURS } from "../lib/guard.js";
@@ -19,6 +20,8 @@ import { findConversation, getConversation } from "../lib/messages.js";
 import { debugWrite } from "../lib/debug-write.js";
 import { pollInbox, nextInboxDelayMs, getConversations, getThreads } from "../lib/conversations.js";
 import * as copilot from "../lib/copilot.js";
+import * as negotiator from "../lib/negotiator.js"; // also plugs the offer step into the co-pilot
+import { putSettings } from "../lib/backend-client.js";
 import { getSettings, saveSettings } from "../lib/storage.js";
 import * as facts from "../lib/facts.js";
 
@@ -55,6 +58,14 @@ scheduler.register({
   name: copilot.REPLY_JOB,
   run: async (ctx) => {
     await copilot.runScheduledReply(ctx);
+    await broadcast();
+  },
+});
+
+scheduler.register({
+  name: negotiator.UNRESERVE_JOB,
+  run: async (ctx) => {
+    await negotiator.runUnreserve(ctx);
     await broadcast();
   },
 });
@@ -135,7 +146,8 @@ async function factsState(allLeads) {
 
 async function handleGetItemFacts(itemId) {
   const list = await facts.getFacts(itemId, { maxAgeMs: 0 });
-  return { ok: true, facts: list, item: await itemCard(itemId) };
+  const s = await getSettings();
+  return { ok: true, facts: list, item: await itemCard(itemId), override: s.itemOverrides?.[itemId] || null, defaults: { floorPct: s.globalFloorPct, autoAcceptPct: s.autoAcceptPct } };
 }
 
 const INBOX_STATES = new Set(["awaiting_seller", "negotiating"]);
@@ -198,7 +210,10 @@ async function getState() {
   const newestFirst = (l) => l.slice().reverse();
   const key = settings.api_key || "";
   return {
-    settings: { enabled: !!settings.enabled, apiKeySet: !!key, apiKeyTail: key.slice(-4), globalFloorPct: settings.globalFloorPct || 75, persona: settings.persona || "" },
+    settings: {
+      enabled: !!settings.enabled, apiKeySet: !!key, apiKeyTail: key.slice(-4), globalFloorPct: settings.globalFloorPct || 75, persona: settings.persona || "",
+      autoAcceptPct: settings.autoAcceptPct ?? 95, maxConcessions: settings.maxConcessions ?? 3, roundTo: settings.roundTo ?? 0.5, itemOverrides: settings.itemOverrides || {},
+    },
     guard: status,
     defaults: { budgets: DEFAULT_BUDGETS, quietHours: DEFAULT_QUIET_HOURS },
     approvals,
@@ -228,15 +243,57 @@ chrome.storage.onChanged.addListener((changes, area) => {
   broadcastTimer = setTimeout(() => broadcast().catch(() => {}), 300);
 });
 
-const SETTINGS_MAP = { apiKey: "api_key", globalFloorPct: "globalFloorPct", enabled: "enabled", persona: "persona" };
+const SETTINGS_MAP = {
+  apiKey: "api_key", globalFloorPct: "globalFloorPct", enabled: "enabled", persona: "persona",
+  autoAcceptPct: "autoAcceptPct", maxConcessions: "maxConcessions", roundTo: "roundTo", // H1-05
+};
+const clampInt = (v, lo, hi, d) => (Number.isFinite(Number(v)) && v !== "" && v !== null ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : d);
+export const ROUND_STEPS = [0, 0.5, 1, 5];
+
+/** Mirror the negotiation settings to the backend (H1-05). Best-effort: the extension is the source of truth. */
+async function mirrorNegotiation() {
+  const s = await getSettings();
+  if (!s.api_key) return;
+  const overrides = {};
+  for (const [id, o] of Object.entries(s.itemOverrides || {})) overrides[id] = { floor_pct: o.floorPct ?? null, auto_accept_pct: o.autoAcceptPct ?? null };
+  try {
+    await putSettings({ apiKey: s.api_key, body: { negotiation: { auto_accept_pct: s.autoAcceptPct, max_concessions: s.maxConcessions, round_to: s.roundTo, item_overrides: overrides } } });
+  } catch (e) {
+    console.warn("[Haggle] settings mirror:", e.message);
+  }
+}
+
 async function handleSaveSettings(s) {
   const patch = {};
   for (const [k, v] of Object.entries(SETTINGS_MAP)) if (s[k] !== undefined) patch[v] = s[k];
-  if (patch.globalFloorPct !== undefined) patch.globalFloorPct = Math.min(100, Math.max(50, Math.round(Number(patch.globalFloorPct) || 75)));
+  if (patch.globalFloorPct !== undefined) patch.globalFloorPct = clampInt(patch.globalFloorPct, 50, 100, 75);
   if (patch.persona !== undefined) patch.persona = String(patch.persona).slice(0, 500);
+  if (patch.autoAcceptPct !== undefined) patch.autoAcceptPct = clampInt(patch.autoAcceptPct, 50, 100, 95);
+  if (patch.maxConcessions !== undefined) patch.maxConcessions = clampInt(patch.maxConcessions, 0, 10, 3);
+  if (patch.roundTo !== undefined) patch.roundTo = ROUND_STEPS.includes(Number(patch.roundTo)) ? Number(patch.roundTo) : 0.5;
   await saveSettings(patch);
+  if (["autoAcceptPct", "maxConcessions", "roundTo"].some((k) => k in patch)) mirrorNegotiation();
   await broadcast();
   return { ok: true };
+}
+
+/** Per-item floor / auto-accept (H1-05). Empty values clear the override. */
+async function handleItemOverride({ itemId, floorPct, autoAcceptPct }) {
+  const id = String(itemId || "");
+  if (!/^\d{1,32}$/.test(id)) return { ok: false, error: "bad_item" };
+  const s = await getSettings();
+  const all = { ...(s.itemOverrides || {}) };
+  const o = {};
+  const f = clampInt(floorPct, 50, 100, null);
+  const a = clampInt(autoAcceptPct, 50, 100, null);
+  if (f != null) o.floorPct = f;
+  if (a != null) o.autoAcceptPct = a;
+  if (Object.keys(o).length) all[id] = o;
+  else delete all[id];
+  await saveSettings({ itemOverrides: all });
+  mirrorNegotiation();
+  await broadcast();
+  return { ok: true, override: all[id] || null };
 }
 
 /** Budget overrides can only lower the defaults; anything higher is clamped. */
@@ -284,7 +341,8 @@ const ROUTES = {
   DELETE_FACT: (m) => facts.deleteFact(String(m.itemId), m.key).then(ok).finally(broadcast),
   // Reply co-pilot (H1-04)
   GET_CONVERSATION: (m) => handleGetConversation(String(m.convId)),
-  SEND_REPLY: (m) => copilot.sendDraft(String(m.convId), { text: m.text ?? null, approved: true, offerPrice: m.offerPrice ?? null }).finally(broadcast),
+  SEND_REPLY: (m) => copilot.sendDraft(String(m.convId), { text: m.text ?? null, approved: true, offerPrice: m.offerPrice ?? null, withOffer: !!m.withOffer }).finally(broadcast),
+  SET_ITEM_OVERRIDE: (m) => handleItemOverride(m),
   REGENERATE_DRAFT: (m) => copilot.regenerate(String(m.convId)).then((r) => ({ ok: r.ok, error: r.error })).finally(broadcast),
   DISMISS_DRAFT: (m) => copilot.dismiss(String(m.convId)).finally(broadcast),
   USER_COMPOSING: (m) => copilot.userComposing(String(m.convId)).finally(broadcast),

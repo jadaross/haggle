@@ -17,6 +17,14 @@ const SYNC_DEFAULTS_FETCH = {
   // Use null sentinels for keys that need migration logic so we can detect "unset"
   globalFloorPct: null,
   floor_pct: null,
+  // chrome.storage.sync.get(defaults) returns only these keys: every setting must be listed.
+  persona: "",
+  // H1-05 negotiation
+  autoAcceptPct: 95,
+  maxConcessions: 3,
+  roundTo: 0.5,
+  itemOverrides: {}, // { [itemId]: { floorPct?, autoAcceptPct? } }
+  bundleTiers: null,
 };
 
 export async function getSettings() {

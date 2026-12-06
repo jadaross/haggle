@@ -80,3 +80,6 @@ export const pendingFacts = ({ apiKey }) => call("/v2/facts/pending", { apiKey }
 
 /** POST /v2/offers/upsert (H1-05) → { upserted }. */
 export const upsertOffers = ({ apiKey, offers }) => call("/v2/offers/upsert", { apiKey, method: "POST", body: { offers } });
+
+/** PUT /v2/settings (partial) → SettingsOut. H1-05 mirrors `negotiation` here. */
+export const putSettings = ({ apiKey, body }) => call("/v2/settings", { apiKey, method: "PUT", body });

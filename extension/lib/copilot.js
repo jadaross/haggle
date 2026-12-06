@@ -25,6 +25,7 @@ import { nextAction, appendMessages, BackendError } from "./backend-client.js";
 import { factsForRequest } from "./facts.js";
 import { getSettings } from "./storage.js";
 import { emit, drain } from "./bus.js";
+import { offerTypeFor, offerAutoEligible } from "./offer-policy.js";
 
 const MIN = 60_000;
 export const DRAFTS_KEY = "replyDrafts";
@@ -212,13 +213,27 @@ export async function draftFor(convId, { force = false } = {}) {
     item: { title: item.title, price: item.price, photo: item.photos?.[0] || item.photo || null },
     error: null, reason: null, sendAt: null,
   };
-  const elig = autoEligibility(draft, mode);
+  let elig = autoEligibility(draft, mode);
+  let schedMode = mode;
+  // H1-05: offer, accept, decline and reserve drafts follow their own guard type's mode and rules.
+  const offerType = offerTypeFor(draft.action, open);
+  if (offerType) {
+    const omode = status.modes?.[offerType] || "dry_run";
+    const ok = !draft.needsHuman && omode !== "off" && offerAutoEligible({
+      action: draft.action, price: draft.offerPrice ?? open?.price, listPrice: item.price,
+      floorPct: seller.floor_pct, autoAcceptPct: seller.auto_accept_pct, confidence: draft.confidence,
+    });
+    elig = { auto: ok && omode === "auto", wouldAuto: ok, reason: ok ? (omode === "auto" ? null : `mode_${omode}`) : "offer_needs_approval" };
+    draft.withOffer = true;
+    draft.offerType = offerType;
+    schedMode = omode;
+  }
   draft.eligibility = elig;
   if (draft.action === "no_action" || !draft.replyText) {
     draft.state = draft.needsHuman ? "needs_you" : "no_action";
     return putDraft(convId, draft, { replace: true });
   }
-  if (elig.auto || (mode === "dry_run" && elig.wouldAuto)) {
+  if (elig.auto || (schedMode === "dry_run" && elig.wouldAuto)) {
     draft.state = "scheduled";
     draft.sendAt = Date.now() + guard.humanDelay("message.reply");
     const saved = await putDraft(convId, draft, { replace: true });
@@ -295,21 +310,23 @@ export function setOfferExecutor(fn) {
  * `text` = the edited text; `offerPrice` = Send + offer (handed to H1-05 first).
  * Returns { ok, dryRun?, error? }.
  */
-export async function sendDraft(convId, { text = null, approved = false, offerPrice = null, ctx = null } = {}) {
+export async function sendDraft(convId, { text = null, approved = false, offerPrice = null, withOffer = false, ctx = null } = {}) {
   convId = String(convId);
   const d = await getDraft(convId);
   if (!d || DONE.has(d.state)) return { ok: false, error: d ? `already_${d.state}` : "no_draft" };
   const finalText = (typeof text === "string" && text.trim()) || d.replyText;
   if (!finalText) return { ok: false, error: "no_text" };
   const edited = finalText !== d.replyText;
+  // The Vinted offer step runs first: on an approved "Send + offer", or on an automatic offer draft.
+  const offerStep = !d.offerDone && (approved ? (withOffer || offerPrice != null) : !!d.withOffer);
 
   const status = await guard.getStatus();
   const mode = status.modes?.["message.reply"] || "dry_run";
-  if (!approved && mode === "approve") {
-    await putDraft(convId, { state: "ready", sendAt: null, reason: "mode_approve" });
+  if (!approved && !offerStep && mode === "approve") {
+    await putDraft(convId, { state: "ready", sendAt: null, reason: d.offerDone ? "offer_sent" : "mode_approve" });
     return { ok: false, error: "needs_approval" };
   }
-  if (!approved && mode === "auto" && !autoEligibility(d, mode).auto) {
+  if (!approved && !offerStep && !d.offerDone && mode === "auto" && !autoEligibility(d, mode).auto) {
     await putDraft(convId, { state: "ready", sendAt: null });
     return { ok: false, error: "not_auto_eligible" };
   }
@@ -327,7 +344,9 @@ export async function sendDraft(convId, { text = null, approved = false, offerPr
     }
     return { ok: false, error: `recheck_failed:${e?.reason || e?.kind || e?.message}` };
   }
-  const last = lastHumanMessage(conv.messages);
+  // After our own offer step, that offer (and Vinted's system lines) aren't "you replied".
+  const msgsForCheck = d.offerDone ? conv.messages.filter((m) => !(m.role === "seller" && m.kind === "offer")) : conv.messages;
+  const last = lastHumanMessage(msgsForCheck);
   const lastBuyer = [...conv.messages].reverse().find((m) => m.role === "buyer");
   if (last?.role === "seller") {
     await closeDraft(convId, "discarded", "you_replied");
@@ -340,10 +359,31 @@ export async function sendDraft(convId, { text = null, approved = false, offerPr
     return { ok: false, error: "new_buyer_message" };
   }
 
-  if (offerPrice != null) {
+  if (offerStep) {
     if (!offerExecutor) return { ok: false, error: "offers_unavailable" };
-    const o = await offerExecutor({ draft: d, price: Number(offerPrice), approved });
-    if (!o?.ok) return { ok: false, error: o?.error || "offer_failed" };
+    const o = await offerExecutor({ draft: d, price: offerPrice != null ? Number(offerPrice) : null, approved });
+    if (!o?.ok) {
+      // The text talks about the offer: never send it on its own. Back to the seller with the reason.
+      if (ctx && o?.retryAfterMs != null) {
+        const when = Date.now() + o.retryAfterMs + jitter(MIN, 5 * MIN);
+        await putDraft(convId, { state: "scheduled", sendAt: when, reason: o.error });
+        await ctx.reschedule(when);
+      } else {
+        await putDraft(convId, { state: "ready", sendAt: null, reason: o?.error || "offer_failed", error: `Offer not sent: ${o?.error || "failed"}` });
+      }
+      return { ok: false, error: o?.error || "offer_failed" };
+    }
+    if (!o.dryRun && !o.skipped) {
+      // The text follows 20–60 s later as its own message.reply action.
+      const when = Date.now() + jitter(20_000, 60_000);
+      await putDraft(convId, {
+        state: "scheduled", sendAt: when, reason: "after_offer", offerDone: true, offerResult: o,
+        pendingText: finalText, pendingApproved: approved, error: null,
+      });
+      await scheduler.at(REPLY_JOB, convId, when, { convId, basedOnMsgId: d.basedOnMsgId });
+      return { ok: true, offer: true, dryRun: false, textAt: when };
+    }
+    await putDraft(convId, { offerDone: true, offerResult: o });
   }
 
   const who = d.buyerLogin || conv.buyerLogin || "buyer";
@@ -434,6 +474,7 @@ export async function regenerate(convId) {
 export async function userComposing(convId) {
   const d = await getDraft(convId);
   if (!d || d.state !== "scheduled") return { ok: true, cancelled: false };
+  // The offer already went out: the text waits for the seller rather than racing them.
   await scheduler.cancel(REPLY_JOB, String(convId));
   await putDraft(convId, { state: "ready", sendAt: null, reason: "composing" });
   return { ok: true, cancelled: true };
@@ -444,5 +485,6 @@ export async function runScheduledReply(ctx) {
   const convId = ctx.payload?.convId || ctx.id;
   const d = await getDraft(convId);
   if (!d || d.state !== "scheduled" || (ctx.payload?.basedOnMsgId && d.basedOnMsgId !== ctx.payload.basedOnMsgId)) return null;
+  if (d.offerDone && d.pendingText) return sendDraft(convId, { ctx, text: d.pendingText, approved: !!d.pendingApproved });
   return sendDraft(convId, { ctx });
 }

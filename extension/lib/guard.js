@@ -426,6 +426,22 @@ async function decideAndRun(action, { approved = false } = {}) {
     });
   } catch (err) {
     const trip = shouldTripBreaker(err);
+    if (err?.partial) {
+      // A multi-step action (e.g. counter = reject + new offer) where the first step landed:
+      // never retried (the key counts as executed), and the user is told to finish it by hand.
+      const s2 = await getState();
+      s2.executedKeys[action.key] = now();
+      await setState(s2);
+      if (approved) await removeApproval(action.key);
+      const out = await finish("partial", err?.kind || err?.message || "partial", {
+        result: err.partial,
+        error: { kind: err?.kind || null, status: err?.status ?? null, code: err?.code ?? null, message: err?.message || String(err) },
+        audit: { durationMs: now() - t0, httpStatus: err?.status ?? null },
+      });
+      await notify("Haggle: finish this one yourself", `${action.summary || action.type}: only part of it went through (${err?.message || "error"}). Open the conversation on Vinted.`);
+      if (trip) await tripBreakerInternal(trip, { detail: { type: action.type, key: action.key, status: err?.status ?? null } });
+      return out;
+    }
     const out = await finish("failed", err?.kind || err?.message || "error", {
       error: { kind: err?.kind || null, status: err?.status ?? null, code: err?.code ?? null, message: err?.message || String(err) },
       audit: { durationMs: now() - t0, httpStatus: err?.status ?? null },

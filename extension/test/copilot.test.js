@@ -117,6 +117,7 @@ describe("draft loop", () => {
 
   it("price talk: reads Vinted's offer range once and sends the open offer", async () => {
     await guard.setMode("message.reply", "approve");
+    await guard.setMode("offer.respond", "approve");
     backend.nextAction = (b) => (b.open_offer ? NA({ intent: "haggle", action: "counter_offer", offer_price: 11, reply_text: "Could do £11?" }) : NA());
     await tick(copilot.processEvents());
     const call = naCalls().find((c) => c.url.includes(U3));

@@ -358,6 +358,21 @@ export const vintedWrites = {
     return res?.offer || res;
   },
 
+  /** Accept a buyer's offer request (H1-05). Guard type `offer.respond`. */
+  async acceptOfferRequest({ transactionId, offerRequestId }) {
+    return request({ host: "core", method: "PUT", path: `/transactions/${transactionId}/offer_requests/${offerRequestId}/accept` });
+  },
+
+  /** Decline a buyer's offer request (H1-05). Guard type `offer.respond`; a counter is reject + sendOffer in one action. */
+  async rejectOfferRequest({ transactionId, offerRequestId }) {
+    return request({ host: "core", method: "PUT", path: `/transactions/${transactionId}/offer_requests/${offerRequestId}/reject` });
+  },
+
+  /** Reserve (or unreserve) the item for this buyer (H1-05). Guard type `reservation.set`. */
+  async setReservation({ transactionId, reserved }) {
+    return request({ host: "core", method: "PUT", path: `/transactions/${transactionId}/reservation`, body: { reserved: !!reserved } });
+  },
+
   /** Mark a conversation read. Guard type `conversation.mark_read`. Main API only (no legacy equivalent). */
   async markRead(conversationId, { api } = {}) {
     if ((api || (await messagingApi())) !== "main") return { status: "unsupported" };
