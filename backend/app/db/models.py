@@ -183,6 +183,10 @@ class Conversation(Base):
     state: Mapped[str] = mapped_column(Text, nullable=False, default="opened")
     last_buyer_msg_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_seller_msg_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    item_ids: Mapped[list | None] = mapped_column(JSONB)
+    origin: Mapped[str] = mapped_column(Text, nullable=False, default="unknown")  # haggle_lead / buyer_initiated / unknown
+    lead_id: Mapped[str | None] = mapped_column(Text)
+    last_msg_id: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
 
@@ -198,6 +202,8 @@ class MessageLog(Base):
     offer_price_minor: Mapped[int | None] = mapped_column(Integer)
     generated_by: Mapped[str] = mapped_column(Text, nullable=False, default="human")  # human / haggle
     prompt_version: Mapped[str | None] = mapped_column(Text)
+    vinted_message_id: Mapped[str | None] = mapped_column(Text)  # unique per (key, conversation) when set
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 

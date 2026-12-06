@@ -48,3 +48,13 @@ export function draftLead({ apiKey, leadId, item, buyer, messages = null, seller
     body: { lead_id: leadId, item, buyer, conversation: messages ? { messages } : null, seller },
   });
 }
+
+/** POST /v2/conversations/upsert (H1-01) → { upserted }. */
+export function upsertConversations({ apiKey, conversations }) {
+  return call("/v2/conversations/upsert", { apiKey, method: "POST", body: { conversations } });
+}
+
+/** POST /v2/messages/append (H1-01): buyer/seller text and offers only → { received, appended }. */
+export function appendMessages({ apiKey, messages }) {
+  return call("/v2/messages/append", { apiKey, method: "POST", body: { messages } });
+}

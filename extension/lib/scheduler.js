@@ -24,7 +24,10 @@ const TAB_URL = "https://www.vinted.co.uk/*";
 
 const jobs = new Map();
 
-/** job = { name, periodMin?, jitterPct = 0.3, requiresTab = true, run: async (ctx) => void } */
+/**
+ * job = { name, periodMin?, jitterPct = 0.3, requiresTab = true, run: async (ctx) => void,
+ *         nextDelayMs?: async () => ms }  // optional: overrides periodMin per run (e.g. presence-aware)
+ */
 export function register(job) {
   if (!job?.name || typeof job.run !== "function") throw new TypeError("scheduler.register: name and run required");
   if (job.name.includes(":")) throw new TypeError("scheduler.register: ':' is reserved for one-shot ids");
@@ -53,7 +56,12 @@ async function log(entry) {
 }
 
 async function armPeriodic(job) {
-  await chrome.alarms.create(job.name, { when: Date.now() + jitteredMs(job.periodMin, job.jitterPct) });
+  let ms = null;
+  if (job.nextDelayMs) {
+    try { ms = await job.nextDelayMs(); } catch { ms = null; }
+  }
+  if (!(ms > 0)) ms = jitteredMs(job.periodMin, job.jitterPct);
+  await chrome.alarms.create(job.name, { when: Date.now() + ms });
 }
 
 /** Arm every periodic job that has no alarm yet (call on install/startup/wake). */

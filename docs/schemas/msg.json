@@ -40,7 +40,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "One conversation message, normalised from either messaging shape (extension lib/conversations.js).",
+  "description": "One conversation message, normalised from either messaging shape (extension lib/messages.js).",
   "properties": {
     "id": {
       "anyOf": [

@@ -14,6 +14,7 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 | H0-08 | ⏳ prep done, waiting on user | see `git log --grep H0-08` | `lib/debug-write.js` + `self.debugWrite` (refused unless sync `debugWrites: true`; bypasses mode, respects kill switch/breaker, trips on 403/429/DataDome), `vintedWrites.sendOffer`. User steps below. |
 | H0-05 | ✅ done | see `git log --grep H0-05` | `lib/scheduler.js`, `lib/leads.js`, `lib/backend-client.js` (`/v2/leads/draft`); SW is 162 lines of wiring. B4/B7/B8 fixed. Deleted `render-client.js`, `rate-limiter.js`, `session.js` (+ the `cookies` permission). **User soak pending** (below). |
 | H0-06 | ✅ done | see `git log --grep H0-06` | Sidebar split into `sidebar-util/css/views.js` + `sidebar.js` (shared `window.Haggle`), tabs Today · Leads · Inbox · Pricing · Settings, safety strip, in-sidebar confirms, typed SW messages + `STATE_UPDATED`. Popup mode picker now sets the guard mode for openers. |
+| H1-01 | ✅ done (SSE part deferred) | see `git log --grep H1-01` | `lib/conversations.js` (poll-inbox, state store, lead linking), `lib/bus.js`, scheduler `nextDelayMs`; backend `/v2/conversations/upsert`, `/v2/messages/append`, migration `0003_inbox`. |
 | H0-07 | ✅ done | see `git log --grep H0-07` | Migration `0002_v2_core`, `/v2` router, shared schemas + `docs/schemas/*.json`, `v2_opening` structured prompt, floor/content guard, `generate_structured`, `/admin/api-keys`. Deployed 5 Dec: deploy log shows `0001 → 0002_v2_core`; `/v2/settings` 401s on a bad key (so the DB is reachable), OpenAPI lists `/v2/*` with `/events/favourite` deprecated. |
 
 ## How to run the tests
@@ -65,6 +66,12 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 - H0-06: "Needs you" shows lead approvals (approve / edit / discard) and any non-lead guard approvals (discard only, since their `execute` isn't persisted). Choosing `auto` in a mode selector, or "enable auto" on a dry-run entry, opens the same confirmation listing the limits.
 - H0-06: the popup's three modes now map to the guard's `message.unsolicited` mode (`dry_run | approve | auto`); the old `settings.mode` is unused. "Negotiating" became "In queue" (leads enriched/scheduled/drafted).
 - H0-06: the old header mode picker and the "done" tab are gone; old `likes_log` / `pending_queue` storage is no longer read or written.
+
+- H1-01: novelty is judged on the inbox's `last_message.id` (stored as `inboxLastMsgId`), not the thread's last id, because the inbox entry is a summary and the ids needn't match.
+- H1-01: state precedence is sold > reserved > negotiating > awaiting_seller > dormant (14 days) > awaiting_buyer > opened. "Open offer" = a buyer offer request with status 10 (or none) that's still `current`, or a `current` seller offer. Reservation is read from an inbox status containing "reserv" (unverified: no reservation field is known yet).
+- H1-01: thread reads use the gateway (`vinted.conversation`, verified read-only) regardless of `messagingApi`.
+- H1-01: a lead becomes `replied` only if it was really sent (not dry-run) and the buyer wrote after it; a `buyer_waiting_reply` lead gets `handoff: inbox_picked_up`. The backend `conversations.state` check now allows `awaiting_seller` / `awaiting_buyer` (`replied` kept for old rows).
+- H1-01: the optional SSE hint (`settings.useSSE`, off by default) is **not built yet**; polling covers the acceptance criteria.
 
 ## New findings
 - **5 Dec 2026, H0-02 live read-only check** (own tab, keys/counts only; all ✅ in `vinted-api.md` updated):

@@ -142,7 +142,7 @@
 
   // ── Leads ──────────────────────────────────────────────────────────────────
 
-  const STATE_TONE = { sent: "blue", awaiting_approval: "accent", skipped: "grey", discarded: "grey", enriched: "amber", scheduled: "amber", drafted: "amber", detected: "amber" };
+  const STATE_TONE = { sent: "blue", replied: "accent", awaiting_approval: "accent", skipped: "grey", discarded: "grey", enriched: "amber", scheduled: "amber", drafted: "amber", detected: "amber" };
 
   V.leads = function (s) {
     const leads = s.leads || [];

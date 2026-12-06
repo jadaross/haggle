@@ -15,6 +15,7 @@ import { getItem, getWardrobe } from "../lib/items.js";
 import { getBuyer } from "../lib/buyers.js";
 import { findConversation, getConversation } from "../lib/messages.js";
 import { debugWrite } from "../lib/debug-write.js";
+import { pollInbox, nextInboxDelayMs, getConversations } from "../lib/conversations.js";
 import { getSettings, saveSettings } from "../lib/storage.js";
 
 const LAST_POLL_KEY = "last_poll_ts";
@@ -32,6 +33,16 @@ scheduler.register({
     if (!settings.enabled) return;
     await chrome.storage.local.set({ [LAST_POLL_KEY]: Date.now() });
     await leads.pollLeads();
+    await broadcast();
+  },
+});
+scheduler.register({
+  name: "poll-inbox",
+  periodMin: 4,
+  nextDelayMs: nextInboxDelayMs, // 4 min ± 30% while you're active, 15 min away, paused in quiet hours
+  run: async () => {
+    if (!(await getSettings()).enabled) return;
+    await pollInbox();
     await broadcast();
   },
 });
@@ -184,6 +195,7 @@ self.guard = guard;
 self.debugForceQueue = () => leads.debugForce({ queue: true }).finally(broadcast);
 self.debugForceSend = () => leads.debugForce({ queue: false }).finally(broadcast);
 self.debugLeads = async () => leads.sortedLeads(await leads.getLeads());
+self.debugConversations = async () => Object.values(await getConversations());
 self.debugRunJob = (name) => scheduler.runNow(name);
 self.debugTripBreaker = async (reason = "debug") => {
   await guard.tripBreaker(reason);

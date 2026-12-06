@@ -75,7 +75,7 @@ class MsgOffer(_Wire):
 
 
 class Msg(_Wire):
-    """One conversation message, normalised from either messaging shape (extension lib/conversations.js)."""
+    """One conversation message, normalised from either messaging shape (extension lib/messages.js)."""
 
     model_config = ConfigDict(title="Msg")
 
@@ -145,6 +145,41 @@ class UpsertBuyersRequest(BaseModel):
 
 class UpsertResponse(BaseModel):
     upserted: int
+
+
+ConvState = Literal["opened", "awaiting_seller", "awaiting_buyer", "negotiating", "reserved", "sold", "lost", "dormant"]
+
+
+class ConversationUpsert(_Wire):
+    """A conversation from the extension's inbox store (lib/conversations.js, H1-01)."""
+
+    id: str = Field(..., min_length=1, max_length=64)
+    item_ids: list[str] = Field(default_factory=list, max_length=20)
+    buyer_id: str | None = Field(default=None, max_length=32)
+    transaction_id: str | None = Field(default=None, max_length=32)
+    state: ConvState
+    last_buyer_msg_at: str | None = Field(default=None, max_length=40)
+    last_seller_msg_at: str | None = Field(default=None, max_length=40)
+    last_msg_id: str | None = Field(default=None, max_length=64)
+    origin: Literal["haggle_lead", "buyer_initiated", "unknown"] = "unknown"
+    lead_id: str | None = Field(default=None, max_length=100)
+
+
+class UpsertConversationsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    conversations: list[ConversationUpsert] = Field(..., max_length=200)
+
+
+class AppendMessagesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    messages: list[Msg] = Field(..., max_length=500)
+
+
+class AppendResponse(BaseModel):
+    received: int
+    appended: int
 
 
 class AuditEntry(BaseModel):

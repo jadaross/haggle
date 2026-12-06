@@ -59,6 +59,13 @@ Vinted tab (browser)
                       └─ POST /v2/leads/draft (backend: auth → idempotent lead → cap → Claude → floor/content check)
                            └─ floor maths in the extension → guard.run(openInquiry? + sendReply)
                                 └─ lead: sent | sent(dryRun) | awaiting_approval | skipped(reason)
+
+  └─ job poll-inbox (4 min ± 30% active, 15 min away, paused in quiet hours, lib/conversations.js)
+       └─ 1 inbox read → threads only for NEW buyer messages (≤ 5 per run; never mark_as_read)
+            └─ store `conversations` (awaiting_seller | awaiting_buyer | negotiating | reserved | sold | dormant)
+                 ├─ link leads (sent → replied; buyer_waiting_reply → picked up)
+                 ├─ bus event conversation.awaiting_seller (lib/bus.js) for the reply co-pilot
+                 └─ POST /v2/conversations/upsert + /v2/messages/append (best-effort)
 ```
 
 ### Key design decisions
@@ -98,7 +105,7 @@ When working on the extension, these are exposed on `self` in the SW console (ch
 
 - `await debugForceQueue()` — take the first favourite notification, rebuild its lead from scratch (bypasses dedup), enrich, draft now and stop at `awaiting_approval` regardless of mode. The fastest way to verify the full pipeline (notifs → item/buyer → backend → lead → sidebar).
 - `await debugForceSend()` — same, but then goes through `guard.run` and respects the mode (dry-run only logs).
-- `await debugLeads()` — all leads, newest first. `await debugRunJob("poll-leads")` runs a job now (same pause/tab/mutex rules).
+- `await debugLeads()` — all leads, newest first. `await debugConversations()` — the inbox store. `await debugRunJob("poll-leads")` runs a job now (same pause/tab/mutex rules).
 - `await debugClear()` — wipe leads, `seen_events`, scheduler payloads/locks and `send:*` alarms. Settings (toggle / API key / modes / floor) survive. Used to reset state between test runs.
 - `await debugVinted("me")`, `await debugVinted("notifications")`, `await debugVinted("allNotifications")`, … — any read-only `vinted.*` call from `lib/vinted-client.js`.
 - `await debugItem("<itemId>")` / `await debugBuyer("<userId>")` — the normalised `Item` (`lib/items.js`: wardrobe + JSON-LD, cached) and `Buyer` (`lib/buyers.js`, fresh read).
@@ -137,6 +144,7 @@ All v2 tables are keyed by `api_key_hash`; money is integer minor units (pence).
 
 - `POST /v2/leads/draft`: `{lead_id, item: Item, buyer: Buyer, conversation: {messages: Msg[]}|null, seller: {floor_pct, persona, bundle_tiers?}}` → `{message_text, intended_discount_pct, reasoning, prompt_version, model}`. Idempotent on `lead_id`; enforces min(per-key daily_limit, `HARD_DAILY_CAP`) (429). The draft is checked for prices below the floor and for contact details, links or platform names; one regeneration, then `422 floor_violation | content_violation`. Claude failures (refusal, API error, bad JSON twice) → `502 generation_failed`.
 - `POST /v2/items/upsert`, `POST /v2/buyers/upsert` (batches ≤ 500), `POST /v2/audit` (guard entries), `GET|PUT /v2/settings` (partial PUT).
+- `POST /v2/conversations/upsert` (≤ 200, camelCase `ConversationUpsert`; a lead link once set is kept) and `POST /v2/messages/append` (`Msg[]` ≤ 500; buyer/seller text and offers only, deduped on the Vinted message id) — H1-01, migration `0003_inbox`.
 - `Item`, `Buyer`, `Msg` (`app/schemas/v2.py`) are the extension's normalised models, camelCase, unknown fields rejected. After changing one run `python scripts/export_schemas.py` (writes `docs/schemas/*.json`; a test fails while they're stale).
 - `/events/favourite` is deprecated (one release, old extension only).
 - `POST /admin/api-keys` (header `X-Admin-Secret: $HAGGLE_SECRET_KEY`, hidden from OpenAPI) issues a new API key and returns the raw key once. Use it after a database reset; Render's free Postgres accepts no external connections.
@@ -154,7 +162,8 @@ All v2 tables are keyed by `api_key_hash`; money is integer minor units (pence).
 - `app/prompts/v2_opening.py` — v2 prompt, output schema and `build_user_prompt()`; `v1_*.py` for the deprecated path
 - `app/services/event_processor.py` — v1 pipeline; also `hash_key` / `resolve_api_key` used by v2 auth
 - `app/adapters/` — v1 payload parsing
-- `app/db/` — SQLAlchemy async engine, models, Alembic migrations (`0001` initial, `0002_v2_core`)
+- `app/services/inbox.py` — conversation and message sync (H1-01)
+- `app/db/` — SQLAlchemy async engine, models, Alembic migrations (`0001` initial, `0002_v2_core`, `0003_inbox`)
 
 ## Deployment
 

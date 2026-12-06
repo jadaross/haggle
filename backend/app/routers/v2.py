@@ -14,6 +14,8 @@ from app.config import settings
 from app.db.database import get_db
 from app.db.models import ActionAudit, ApiKey
 from app.schemas.v2 import (
+    AppendMessagesRequest,
+    AppendResponse,
     AuditRequest,
     AuditResponse,
     DraftRequest,
@@ -21,10 +23,11 @@ from app.schemas.v2 import (
     SettingsOut,
     SettingsUpdate,
     UpsertBuyersRequest,
+    UpsertConversationsRequest,
     UpsertItemsRequest,
     UpsertResponse,
 )
-from app.services import drafts
+from app.services import drafts, inbox
 from app.services.event_processor import ProcessingError, resolve_api_key
 
 router = APIRouter(prefix="/v2", tags=["v2"])
@@ -76,6 +79,24 @@ async def buyers_upsert(body: UpsertBuyersRequest, key: ApiKey = Depends(current
     n = await drafts.upsert_buyers(db, key.key_hash, body.buyers)
     await db.commit()
     return {"upserted": n}
+
+
+@router.post("/conversations/upsert", response_model=UpsertResponse, responses=_ERR)
+async def conversations_upsert(
+    body: UpsertConversationsRequest, key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db)
+):
+    """Upsert conversations from the extension's inbox store (H1-01). A lead link, once set, is kept."""
+    n = await inbox.upsert_conversations(db, key.key_hash, body.conversations)
+    await db.commit()
+    return {"upserted": n}
+
+
+@router.post("/messages/append", response_model=AppendResponse, responses=_ERR)
+async def messages_append(body: AppendMessagesRequest, key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db)):
+    """Append buyer/seller text and offer messages (H1-01). System messages and repeats are skipped."""
+    n = await inbox.append_messages(db, key.key_hash, body.messages)
+    await db.commit()
+    return {"received": len(body.messages), "appended": n}
 
 
 @router.post("/audit", response_model=AuditResponse, responses=_ERR)
