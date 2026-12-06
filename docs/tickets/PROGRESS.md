@@ -74,6 +74,8 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 - H1-01: the optional SSE hint (`settings.useSSE`, off by default) is **not built yet**; polling covers the acceptance criteria.
 
 ## New findings
+- 6 Dec (user test): a friend favourited item 10074945371 (favourite_count went up) but **Vinted sent no favourite notification**; only a "now following you" one (entry_type 30). So some favourites never reach the notifications feed, and Haggle can't see them (there's no "who favourited this" endpoint). Haggle can only act on favourites Vinted notifies about.
+- 6 Dec: the 5 Dec favourite (entry_type 20) produced no lead after the upgrade, because the old pipeline had already put it in `seen_events`. Expected; new favourites will create leads.
 - **5 Dec 2026, H0-02 live read-only check** (own tab, keys/counts only; all ✅ in `vinted-api.md` updated):
   - Client headers work as-is on core and gateway; the trap had captured a CSRF on page load.
   - Notifications: 13 favourites on one page at `per_page=50`, all in the new `want_it/new?offering_id=` format; `user_id` is always the seller.

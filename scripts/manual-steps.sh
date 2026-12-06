@@ -193,6 +193,11 @@ finish() {
 ENV_FILE="${HAGGLE_STEPS_FILE:-$HOME/.haggle-manual-steps}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 API="${HAGGLE_API:-https://haggle-api.onrender.com}"
+if [[ ! -t 0 ]]; then
+  echo "This wizard needs your answers: run it in a Terminal window, not through Claude's ! prompt." >&2
+  echo "  cd $REPO && scripts/manual-steps.sh" >&2
+  exit 1
+fi
 
 # copy_cmd "js" puts a console command on the clipboard and shows it.
 copy_cmd() {
