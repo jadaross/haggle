@@ -20,6 +20,7 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 | H1-03 | ✅ done | see `git log --grep H1-03` | Backend facts endpoints + `v1_extract_facts` + pending questions (migration `0005_facts`); `lib/facts.js`; sidebar `sidebar-facts.js` (Buyers asked cards, item drawer, Settings answers for all items). **User verification pending** (answer a question, see the next buyer's draft use it, after H1-04). |
 | H1-04 | ✅ done | see `git log --grep H1-04` | `lib/copilot.js` (draft loop, staleness, auto-eligibility, composing cancel, guarded send, backend append), Inbox tab + conversation drawer (`sidebar-inbox.js`), `content-script/composer.js`; backend `/v2/messages/append` completes drafts (migration `0006_reply_copilot`). **User verification pending** (a week in approve, then check the edit rate). |
 | H1-05 | ✅ done | see `git log --grep H1-05` | Backend `/v2/offers/upsert` + `/v2/settings` `negotiation` (migration `0007_offers`, deployed); `acceptOfferRequest/rejectOfferRequest/setReservation`; `lib/offer-policy.js`; `lib/negotiator.js` (atomic counter, guard `partial`, 48 h unreserve); co-pilot offer flow; Settings → Offers, per-item limits in the item drawer, action buttons in the conversation drawer (`sidebar-offers.js`). Fixed: `getSettings` dropped `persona`. **User verification pending** (friend's account: counter, accept above auto-accept, reserve + 48 h unreserve). |
+| H1-06 | ✅ done | see `git log --grep H1-06` | Backend `variant` on `/v2/leads/draft` (`v2_offer_note`, `v2_bundle_opener`, cross-sell `suggestions` → `v2_opening+xsell`; no migration). Extension `lib/ladder.js` (36 h follow-up offer + note, cancellation from the inbox watcher, approvals in Today), `lib/touches.js` (caps), 6 h bundling and cross-sell in `lib/leads.js`, Settings → Favourites. **User verification pending** (3 days dry run, then `offer.send: approve`). |
 
 ## How to run the tests
 - `scripts/test.sh` runs both suites.
@@ -101,6 +102,14 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 - H1-05: an approved "accept" of a buyer request below the floor is refused (accept it on Vinted yourself if you really want to). Declining a price the buyer only wrote in text has no Vinted step, so it's a plain reply.
 - H1-05: `offers` rows are keyed by the guard key (`client_key`); the `planned` rows next-action writes are not linked to them.
 - Fix (found in H1-05): `getSettings()` reads sync storage with a defaults object, which returns only the listed keys, so `persona` was never read back and never reached a draft. Every setting is now listed.
+
+- H1-06: every new favourite now waits for the bundle window (6 h by default, Settings → Favourites, 0 = off) before its opener, as the ticket says; the H0-05 pipeline tests run with the window off.
+- H1-06: the ladder is stored as `favouriteLadder` but only the `offer` step exists (a "final" step is H2). Settings clamp it to 24–96 h and 5–30 %.
+- H1-06: the follow-up offer counts as a "Haggle touch" only when it really goes out; dry runs touch nobody, so the caps don't stop a dry-run log.
+- H1-06: auto-sending the follow-up needs the same margin as any proactive offer (floor + 5 points); otherwise it waits in Today.
+- H1-06: the note after the offer is a `message.unsolicited` action run as approved (it belongs to the offer you or auto mode let through). If drafting it fails, the offer stands alone.
+- H1-06: a bundle only checks the dearest item's conversation; a separate thread on another bundled item isn't detected (rare; the caps still apply).
+- H1-06: the un-favourite check is a heuristic (count now < count at send + favourites detected since); it may skip a buyer who still favourites the item when somebody else un-favourited it.
 
 ## New findings
 - 6 Dec (H0-08, user): `openInquiry` on the gateway sent numeric ids and got `400 INVALID_INPUT` ("cannot unmarshal number … item_ids.0 of type string"). The SPA bundle sends both `item_ids` and `receiver_id` as strings, so the wrapper now does too. Nothing was opened, and the breaker stayed closed. **Retried after the fix: ✅ `openInquiry` (gateway) → `{conversationId, transactionId}`**, the first verified live write. Then ✅ `sendReply`, ✅ `sendOffer` (£5.50 on the test transaction; reads back as `legacy_offer` / `offer_message`, `price:{amount,currency_code}`, `current:true`), ✅ `markRead`, all on the gateway, with roles read back as seller. **`MESSAGING_API_DEFAULT` is now `main`.** `debugWrites` switched off again by the user.

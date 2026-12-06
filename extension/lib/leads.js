@@ -9,13 +9,20 @@
  * send (B8) and retries with backoff, max 3 tries. Text is drafted by the
  * backend at send time, and the floor maths happens here, never in the prompt (B7).
  * Every write goes through guard.run. All state is in chrome.storage.local.
+ *
+ * H1-06: a new favourite is held for `bundleWindowHours` (6) so more favourites
+ * from the same buyer join it as ONE `kind: "bundle"` lead (the others end as
+ * skipped/bundled). Openers respect the touch caps (lib/touches.js). After an
+ * opener goes out (or is dry-run logged) the ladder hook (lib/ladder.js) plans
+ * the follow-up offer.
  */
 import { guard, quietHoursRemainingMs } from "./guard.js";
 import { vinted, vintedWrites, parseFavourite } from "./vinted-client.js";
-import { getItem } from "./items.js";
+import { getItem, getWardrobe, normaliseItem } from "./items.js";
 import { getBuyer } from "./buyers.js";
 import { findConversation, getConversation, rememberConversation, whoSpokeLast } from "./messages.js";
 import { draftLead, BackendError } from "./backend-client.js";
+import { touchCapReason, recordTouch } from "./touches.js";
 import { filterNewFavouriteEvents } from "./deduplicator.js";
 import { markEventSeen, getSettings } from "./storage.js";
 import * as scheduler from "./scheduler.js";
@@ -78,6 +85,22 @@ export function pruneLeads(now = Date.now()) {
 
 const skip = (lead, reason) => updateLead(lead.id, { state: "skipped", reason });
 
+/** Every item of a lead (a bundle has several; the first is the dearest once sent). */
+export const leadItemIds = (lead) => (lead.itemIds?.length ? lead.itemIds : [lead.itemId]).map(String);
+
+// After-send hook (lib/ladder.js registers it; avoids an import cycle).
+let afterSend = null;
+export function onOpenerSent(fn) {
+  afterSend = fn;
+}
+async function runAfterSend(lead) {
+  try {
+    await afterSend?.(lead);
+  } catch (e) {
+    console.warn(`[Haggle] lead ${lead.id}: after-send hook:`, e.message);
+  }
+}
+
 // ── Floor maths (deterministic, B7) ─────────────────────────────────────────
 
 /** Prices a message implies: "£9", "£3 off" (→ list − 3), "10% off" (→ list × 0.9). */
@@ -116,9 +139,9 @@ const buyerSummary = (b) => ({ login: b.login, feedbackCount: b.feedbackCount, f
  * Next send time: after the previous scheduled send (or now) plus a human
  * delay, so a batch of leads is spread out rather than clustered.
  */
-async function nextSendAt() {
+async function nextSendAt(notBefore = 0) {
   const r = await chrome.storage.local.get(LAST_SEND_AT_KEY);
-  const base = Math.max(Date.now(), r[LAST_SEND_AT_KEY] || 0);
+  const base = Math.max(Date.now(), r[LAST_SEND_AT_KEY] || 0, notBefore);
   const when = base + guard.humanDelay("message.unsolicited");
   await chrome.storage.local.set({ [LAST_SEND_AT_KEY]: when });
   return when;
@@ -189,7 +212,65 @@ export async function enrich(lead) {
     return updateLead(lead.id, { tries, lastError: err.message });
   }
   const enriched = await updateLead(lead.id, { state: "enriched", tries: 0, lastError: null });
-  return scheduleSend(enriched, await nextSendAt());
+
+  // H1-06 bundling: join an unsent lead from the same buyer inside the window.
+  const windowMs = Math.max(0, Number((await getSettings()).bundleWindowHours ?? 6)) * HOUR;
+  if (windowMs > 0) {
+    const fresh = await getLeads();
+    const host = Object.values(fresh)
+      .filter((l) => l.id !== lead.id && String(l.buyerId) === String(lead.buyerId)
+        && (l.state === "enriched" || l.state === "scheduled") && Date.now() - (l.createdAt || 0) < windowMs)
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
+    if (host) {
+      const ids = [...new Set([...leadItemIds(host), String(lead.itemId)])];
+      const bundleItems = { ...(host.bundleItems || { [host.itemId]: host.item }), [lead.itemId]: enriched.item };
+      await updateLead(host.id, { kind: "bundle", itemIds: ids, bundleItems, bundledLeadIds: [...(host.bundledLeadIds || []), lead.id] });
+      return updateLead(lead.id, { state: "skipped", reason: "bundled", bundleId: host.id });
+    }
+  }
+  // Held until the window closes, so a second favourite can still join it.
+  return scheduleSend(enriched, await nextSendAt((enriched.createdAt || Date.now()) + windowMs));
+}
+
+// ── Cross-sell (H1-06) ───────────────────────────────────────────────────────
+
+const norm = (v) => String(v ?? "").trim().toLowerCase();
+
+/** Up to 2 other active items in the same size, same brand first, then most favourited. Pure. */
+export function pickSuggestions(item, candidates, max = 2) {
+  const size = norm(item.size);
+  if (!size) return [];
+  return candidates
+    .filter((c) => c && String(c.id) !== String(item.id) && norm(c.size) === size && !c.isReserved && !c.isHidden && !c.isClosed && c.price > 0)
+    .sort((a, b) => (norm(b.brand) === norm(item.brand) && norm(item.brand) ? 1 : 0) - (norm(a.brand) === norm(item.brand) && norm(item.brand) ? 1 : 0)
+      || (b.favouriteCount || 0) - (a.favouriteCount || 0))
+    .slice(0, max);
+}
+
+async function suggestionsFor(item) {
+  try {
+    const w = await getWardrobe(); // cached (15 min)
+    return pickSuggestions(item, w.map((x) => normaliseItem(x.id, x, null)).filter(Boolean));
+  } catch (e) {
+    if (isFatal(e)) throw e;
+    return [];
+  }
+}
+
+/** The seller's bundle tiers: settings first, else Vinted's bundle settings (one read). */
+export async function bundleTiers(settings) {
+  if (Array.isArray(settings.bundleTiers) && settings.bundleTiers.length) return settings.bundleTiers;
+  try {
+    const b = await vinted.bundleDiscounts();
+    if (!b?.enabled) return [];
+    return (b.tiers || [])
+      .map((t) => ({ min_items: Number(t.min_items), discount_pct: Number(t.discount_value) }))
+      .filter((t) => t.min_items >= 2 && t.discount_pct > 0 && t.discount_pct < 100)
+      .slice(0, 5);
+  } catch (e) {
+    if (isFatal(e)) throw e;
+    return [];
+  }
 }
 
 // ── send:<leadId> ────────────────────────────────────────────────────────────
@@ -226,14 +307,22 @@ export async function sendLead(leadId, ctx = null, { forceApproval = false } = {
     if (q > 0) return waitUntil(lead, Date.now() + q + jitter(5 * MIN, 40 * MIN), "quiet_hours", ctx);
   }
 
-  // 1–2. Re-check item and conversation. A failed re-check never sends (B8).
+  // 1–2. Re-check item(s) and conversation. A failed re-check never sends (B8).
   let item, buyer, conversationId, transactionId = lead.transactionId || null, messages = [];
+  let items = [];
   try {
-    const r = await getItem(lead.itemId);
-    if (!r.ok) return skip(lead, r.reason);
-    item = r.item;
-    const problem = itemProblem(item);
-    if (problem) return skip(lead, problem);
+    for (const id of leadItemIds(lead)) {
+      const r = await getItem(id);
+      if (r.ok && !itemProblem(r.item)) items.push(r.item);
+      else if (leadItemIds(lead).length === 1) return skip(lead, r.ok ? itemProblem(r.item) : r.reason);
+    }
+    if (!items.length) return skip(lead, "items_unavailable");
+    items.sort((a, b) => b.price - a.price); // a bundle opens the conversation on its dearest item
+    item = items[0];
+    if (String(item.id) !== String(lead.itemId)) {
+      lead = await updateLead(lead.id, { itemId: String(item.id), conversationId: null, transactionId: null });
+      transactionId = null;
+    }
     buyer = await getBuyer(lead.buyerId);
     conversationId = await findConversation({ itemId: lead.itemId, buyerId: lead.buyerId });
     if (conversationId) {
@@ -251,7 +340,16 @@ export async function sendLead(leadId, ctx = null, { forceApproval = false } = {
     console.warn(`[Haggle] lead ${lead.id}: re-check failed, not sending:`, err?.message);
     return retryLater(lead, "recheck_failed", ctx);
   }
-  lead = await updateLead(lead.id, { conversationId: conversationId || null, transactionId, item: itemSummary(item), buyer: buyerSummary(buyer) });
+  const isBundle = items.length > 1;
+  lead = await updateLead(lead.id, {
+    conversationId: conversationId || null, transactionId, item: itemSummary(item), buyer: buyerSummary(buyer),
+    kind: isBundle ? "bundle" : lead.kind === "bundle" ? "single" : lead.kind || "single",
+    itemIds: items.map((i) => String(i.id)), favCountAtSend: item.favouriteCount ?? null,
+  });
+
+  // Hard caps (H1-06): ≤ 2 Haggle touches per (buyer, item) ever, ≤ 3 per buyer in 7 days.
+  const cap = await touchCapReason(lead.buyerId, lead.itemIds);
+  if (cap) return skip(lead, cap);
 
   // 3. Draft now, so the text is fresh.
   const settings = await getSettings();
@@ -259,11 +357,18 @@ export async function sendLead(leadId, ctx = null, { forceApproval = false } = {
   const floorPct = Math.min(100, Math.max(50, Math.round(settings.globalFloorPct || 75)));
   let d;
   try {
-    d = await draftLead({
-      apiKey: settings.api_key, leadId: lead.id, item, buyer,
-      messages: messages.length ? messages : null,
-      seller: { floor_pct: floorPct, persona: settings.persona || null },
-    });
+    const seller = { floor_pct: floorPct, persona: settings.persona || null };
+    if (isBundle) {
+      seller.bundle_tiers = await bundleTiers(settings);
+      d = await draftLead({ apiKey: settings.api_key, leadId: lead.id, item, buyer, seller, variant: "bundle_opener", items });
+    } else {
+      d = await draftLead({
+        apiKey: settings.api_key, leadId: lead.id, item, buyer,
+        messages: messages.length ? messages : null,
+        seller,
+        suggestions: settings.crossSell ? await suggestionsFor(item) : null,
+      });
+    }
   } catch (err) {
     if (err instanceof BackendError) {
       if (err.status === 401) return skip(lead, "invalid_api_key");
@@ -297,7 +402,9 @@ async function runGuarded(lead, text, { approved = false, ctx = null } = {}) {
     {
       type: conversationId ? "message.unsolicited" : "conversation.open+message",
       key: openerKey(lead),
-      summary: `Opener to ${lead.buyer?.login || lead.buyerId} about ${lead.item?.title || lead.itemId}`,
+      summary: lead.kind === "bundle"
+        ? `Bundle opener to ${lead.buyer?.login || lead.buyerId} about ${lead.item?.title || lead.itemId} + ${leadItemIds(lead).length - 1} more`
+        : `Opener to ${lead.buyer?.login || lead.buyerId} about ${lead.item?.title || lead.itemId}`,
       payload: { leadId: lead.id, itemId: lead.itemId, buyerId: lead.buyerId, text },
       source: { kind: "lead", id: lead.id },
       execute: async () => {
@@ -318,10 +425,20 @@ async function runGuarded(lead, text, { approved = false, ctx = null } = {}) {
   );
 
   switch (res.status) {
-    case "executed":
-      return updateLead(lead.id, { state: "sent", sentText: text, sentAt: Date.now(), dryRun: false, conversationId, transactionId, auditId: res.auditId });
-    case "dry_run":
-      return updateLead(lead.id, { state: "sent", sentText: text, sentAt: Date.now(), dryRun: true, auditId: res.auditId });
+    case "executed": {
+      await recordTouch({ buyerId: lead.buyerId, itemIds: leadItemIds(lead), kind: lead.kind === "bundle" ? "bundle_opener" : "opener" });
+      const sent = await updateLead(lead.id, {
+        state: "sent", sentText: text, sentAt: Date.now(), dryRun: false, conversationId, transactionId, auditId: res.auditId,
+        sentMessageId: res.result?.messageId != null ? String(res.result.messageId) : null,
+      });
+      await runAfterSend(sent);
+      return (await getLead(lead.id)) || sent;
+    }
+    case "dry_run": {
+      const sent = await updateLead(lead.id, { state: "sent", sentText: text, sentAt: Date.now(), dryRun: true, auditId: res.auditId });
+      await runAfterSend(sent); // the ladder is planned (and only logged) after a dry run too
+      return (await getLead(lead.id)) || sent;
+    }
     case "queued_for_approval":
       return updateLead(lead.id, { state: "awaiting_approval", reason: "mode_approve" });
     case "blocked":

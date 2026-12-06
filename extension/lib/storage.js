@@ -25,6 +25,10 @@ const SYNC_DEFAULTS_FETCH = {
   roundTo: 0.5,
   itemOverrides: {}, // { [itemId]: { floorPct?, autoAcceptPct? } }
   bundleTiers: null,
+  // H1-06 favourite ladder and bundling
+  favouriteLadder: null, // null → DEFAULT_LADDER in lib/ladder.js; [] turns the ladder off
+  bundleWindowHours: 6, // hold a new favourite this long for more from the same buyer (0 = off)
+  crossSell: false,
 };
 
 export async function getSettings() {

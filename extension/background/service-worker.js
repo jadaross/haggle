@@ -8,6 +8,7 @@
  *   poll-inbox        4 min ± 30%   inbox watcher (lib/conversations.js), then the co-pilot drafts (lib/copilot.js)
  *   reply:<convId>    one-shot      auto-eligible reply after a human delay (lib/copilot.js)
  *   unreserve:<tid>   one-shot      release a reservation after 48 h if unpaid (lib/negotiator.js)
+ *   ladder:<leadId>:offer|note  one-shot  follow-up offer ~36 h after a silent opener, then its note (lib/ladder.js)
  * Every Vinted write goes through lib/guard.js.
  */
 import { guard, DEFAULT_BUDGETS, DEFAULT_QUIET_HOURS } from "../lib/guard.js";
@@ -21,6 +22,7 @@ import { debugWrite } from "../lib/debug-write.js";
 import { pollInbox, nextInboxDelayMs, getConversations, getThreads } from "../lib/conversations.js";
 import * as copilot from "../lib/copilot.js";
 import * as negotiator from "../lib/negotiator.js"; // also plugs the offer step into the co-pilot
+import * as ladder from "../lib/ladder.js"; // also hooks into leads (after the opener) and the inbox (cancellation)
 import { putSettings } from "../lib/backend-client.js";
 import { getSettings, saveSettings } from "../lib/storage.js";
 import * as facts from "../lib/facts.js";
@@ -58,6 +60,14 @@ scheduler.register({
   name: copilot.REPLY_JOB,
   run: async (ctx) => {
     await copilot.runScheduledReply(ctx);
+    await broadcast();
+  },
+});
+
+scheduler.register({
+  name: ladder.LADDER_JOB,
+  run: async (ctx) => {
+    await ladder.runLadder(ctx);
     await broadcast();
   },
 });
@@ -203,8 +213,16 @@ async function getState() {
       price: l.item?.price ?? null, text: l.draft?.text || "", reasoning: l.draft?.reasoning || "", isBelowFloor: !!l.isBelowFloor,
       floorPrice: l.floorPrice ?? null, reason: l.reason, createdAt: l.updatedAt || l.createdAt,
     }));
+  for (const l of all) {
+    if (l.ladder?.state !== "awaiting_approval") continue;
+    approvals.push({
+      id: `ladder:${l.id}`, kind: "ladder", type: "offer.send", title: l.item?.title || l.titleHint, buyer: l.buyer?.login || l.buyerId,
+      price: l.ladder.listPrice ?? l.item?.price ?? null, offerPrice: l.ladder.price ?? null, text: "", reason: l.ladder.reason,
+      createdAt: l.ladder.updatedAt || l.updatedAt,
+    });
+  }
   for (const a of queued) {
-    if (a.source?.kind === "lead") continue;
+    if (a.source?.kind === "lead" || a.source?.kind === "ladder") continue;
     approvals.push({ id: `guard:${a.key}`, kind: "guard", type: a.type, title: a.summary, text: a.payload?.text || "", createdAt: a.createdAt });
   }
   const newestFirst = (l) => l.slice().reverse();
@@ -213,6 +231,7 @@ async function getState() {
     settings: {
       enabled: !!settings.enabled, apiKeySet: !!key, apiKeyTail: key.slice(-4), globalFloorPct: settings.globalFloorPct || 75, persona: settings.persona || "",
       autoAcceptPct: settings.autoAcceptPct ?? 95, maxConcessions: settings.maxConcessions ?? 3, roundTo: settings.roundTo ?? 0.5, itemOverrides: settings.itemOverrides || {},
+      ladderOffer: ladder.offerStep(settings), bundleWindowHours: settings.bundleWindowHours ?? 6, crossSell: !!settings.crossSell,
     },
     guard: status,
     defaults: { budgets: DEFAULT_BUDGETS, quietHours: DEFAULT_QUIET_HOURS },
@@ -246,6 +265,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 const SETTINGS_MAP = {
   apiKey: "api_key", globalFloorPct: "globalFloorPct", enabled: "enabled", persona: "persona",
   autoAcceptPct: "autoAcceptPct", maxConcessions: "maxConcessions", roundTo: "roundTo", // H1-05
+  bundleWindowHours: "bundleWindowHours", crossSell: "crossSell", // H1-06
 };
 const clampInt = (v, lo, hi, d) => (Number.isFinite(Number(v)) && v !== "" && v !== null ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : d);
 export const ROUND_STEPS = [0, 0.5, 1, 5];
@@ -271,6 +291,15 @@ async function handleSaveSettings(s) {
   if (patch.autoAcceptPct !== undefined) patch.autoAcceptPct = clampInt(patch.autoAcceptPct, 50, 100, 95);
   if (patch.maxConcessions !== undefined) patch.maxConcessions = clampInt(patch.maxConcessions, 0, 10, 3);
   if (patch.roundTo !== undefined) patch.roundTo = ROUND_STEPS.includes(Number(patch.roundTo)) ? Number(patch.roundTo) : 0.5;
+  // H1-06: the follow-up offer (off, or after 24–96 h at 5–30% off), bundle window 0–12 h, cross-sell on/off.
+  if (s.ladderOffer !== undefined) {
+    const o = s.ladderOffer;
+    patch.favouriteLadder = o && o.enabled !== false
+      ? [{ step: "offer", afterHours: clampInt(o.afterHours, 24, 96, 36), discountPct: clampInt(o.discountPct, 5, 30, 10) }]
+      : [];
+  }
+  if (patch.bundleWindowHours !== undefined) patch.bundleWindowHours = clampInt(patch.bundleWindowHours, 0, 12, 6);
+  if (patch.crossSell !== undefined) patch.crossSell = !!patch.crossSell;
   await saveSettings(patch);
   if (["autoAcceptPct", "maxConcessions", "roundTo"].some((k) => k in patch)) mirrorNegotiation();
   await broadcast();
@@ -311,6 +340,7 @@ export function clampBudgets(overrides = {}) {
 }
 
 async function discardApproval(id) {
+  if (String(id).startsWith("ladder:")) return ladder.discard(String(id).slice(7));
   if (String(id).startsWith("guard:")) {
     await guard.removeApproval(String(id).slice(6));
     return { ok: true };
@@ -327,7 +357,7 @@ const ROUTES = {
     maybePoll().catch(() => {});
     return getState();
   },
-  APPROVE: (m) => leads.approve(m.id, m.text).finally(broadcast),
+  APPROVE: (m) => (String(m.id).startsWith("ladder:") ? ladder.approve(String(m.id).slice(7)) : leads.approve(m.id, m.text)).finally(broadcast),
   DISCARD: (m) => discardApproval(m.id).finally(broadcast),
   SET_MODE: (m) => guard.setMode(m.actionType, m.mode).then(ok),
   SET_KILL_SWITCH: (m) => guard.setKillSwitch(!!m.on).then(ok),

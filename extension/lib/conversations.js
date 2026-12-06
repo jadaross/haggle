@@ -113,10 +113,33 @@ export async function nextInboxDelayMs(rand = Math.random) {
 
 // ── poll-inbox ───────────────────────────────────────────────────────────────
 
+// Listeners told about every changed conversation linked to a lead (H1-06: the ladder cancels itself).
+const leadListeners = [];
+export function onLeadConversation(fn) {
+  leadListeners.push(fn);
+}
+async function tellLeadListeners(store, ids) {
+  if (!leadListeners.length) return;
+  const leads = await getLeads(); // fresh: this pass may have marked some replied
+  for (const id of ids) {
+    const conv = store[id];
+    const lead = conv && leadFor(leads, conv.itemIds || [], conv.buyerId);
+    if (!lead) continue;
+    for (const fn of leadListeners) {
+      try {
+        await fn(lead, conv);
+      } catch (e) {
+        console.warn("[Haggle] lead listener:", e.message);
+      }
+    }
+  }
+}
+
 function leadFor(leads, itemIds, buyerId) {
   return Object.values(leads)
     .filter((l) => String(l.buyerId) === String(buyerId) && itemIds.includes(String(l.itemId)))
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
+    // A live lead beats one that was skipped (e.g. folded into a bundle on the same item).
+    .sort((a, b) => (a.state === "skipped") - (b.state === "skipped") || (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
 }
 
 const toWireConv = (c) => ({
@@ -239,6 +262,7 @@ export async function pollInbox({ notify = defaultNotify } = {}) {
     }
   }
   await saveConversations(store);
+  await tellLeadListeners(store, [...changed]);
   await syncToBackend(store, [...changed], newMessages);
   return { fetched: toFetch.map((c) => c.id), awaiting, deferred: candidates.length - toFetch.length };
 }

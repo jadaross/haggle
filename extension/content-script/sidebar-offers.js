@@ -4,6 +4,8 @@
  * - Settings: auto-accept %, max concessions per buyer, round offers to.
  * - Item drawer: per-item floor and auto-accept overrides (SET_ITEM_OVERRIDE;
  *   empty fields fall back to the defaults).
+ * - Settings (H1-06): the follow-up offer to silent favouriters, the bundle
+ *   window and cross-sell suggestions.
  */
 (function (H) {
   "use strict";
@@ -13,6 +15,7 @@
   const A = (H.extraActions = H.extraActions || {});
   (H.extraCss = H.extraCss || []).push(`
       .num-row { display: grid; grid-template-columns: 1fr 96px; gap: 8px; align-items: center; }
+      .settings-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.4; }
       .override-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
   `);
   const ROUND = [[0, "Don't round"], [0.5, "50p"], [1, "£1"], [5, "£5"]];
@@ -33,7 +36,41 @@
         <p class="settings-hint">Offers never go below your max discount, and accepting or countering below the auto-accept line always asks you first. Change one item's limits from its item page (Leads → the item).</p>
         <button class="btn btn-primary" data-action="save-negotiation">Save offers</button>
         <div class="form-msg" data-msg="negotiation" role="status">${esc(ui.flash?.negotiation || "")}</div>
+      </section>
+      ${followUpSection(st, ui)}`;
+  };
+
+  function followUpSection(st, ui) {
+    const lo = st.ladderOffer || null;
+    return `
+      <section class="settings-section" data-section="follow-up">
+        <h2 class="section-title">Favourites</h2>
+        <label class="settings-check"><input type="checkbox" data-fav="ladderOn"${lo ? " checked" : ""}> Send a private offer if a buyer doesn't answer the opener</label>
+        <div class="num-row"><label class="settings-label" for="haggle-ladder-hours">After (hours)</label>
+          <input id="haggle-ladder-hours" class="settings-input num" type="number" min="24" max="96" step="1" data-fav="afterHours" value="${esc(lo?.afterHours ?? 36)}"></div>
+        <div class="num-row"><label class="settings-label" for="haggle-ladder-pct">Discount (%)</label>
+          <input id="haggle-ladder-pct" class="settings-input num" type="number" min="5" max="30" step="1" data-fav="discountPct" value="${esc(lo?.discountPct ?? 10)}"></div>
+        <div class="num-row"><label class="settings-label" for="haggle-bundle-window">Wait for more favourites from the same buyer (hours, 0 = don't)</label>
+          <input id="haggle-bundle-window" class="settings-input num" type="number" min="0" max="12" step="1" data-fav="bundleWindowHours" value="${esc(st.bundleWindowHours ?? 6)}"></div>
+        <label class="settings-check"><input type="checkbox" data-fav="crossSell"${st.crossSell ? " checked" : ""}> Openers may mention another item of yours in the same size</label>
+        <p class="settings-hint">Never more than 2 messages per buyer and item, or 3 per buyer a week. The offer never goes below your lowest price, and it follows the "Send offers" mode.</p>
+        <button class="btn btn-primary" data-action="save-favourites">Save favourites</button>
+        <div class="form-msg" data-msg="favourites" role="status">${esc(ui.flash?.favourites || "")}</div>
       </section>`;
+  }
+
+  A["save-favourites"] = async (_el, ctx) => {
+    const el = (k) => ctx.q(`[data-fav="${k}"]`);
+    const res = await ctx.send({
+      type: "SAVE_SETTINGS",
+      settings: {
+        ladderOffer: { enabled: !!el("ladderOn")?.checked, afterHours: Number(el("afterHours")?.value), discountPct: Number(el("discountPct")?.value) },
+        bundleWindowHours: Number(el("bundleWindowHours")?.value),
+        crossSell: !!el("crossSell")?.checked,
+      },
+    });
+    await ctx.load();
+    ctx.flash("favourites", res?.ok ? "Saved" : `Not saved: ${res?.error || "no response"}`);
   };
 
   A["save-negotiation"] = async (_el, ctx) => {

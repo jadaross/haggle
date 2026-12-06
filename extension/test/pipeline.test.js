@@ -56,7 +56,8 @@ beforeEach(async () => {
     const r = backend.respond(body);
     return new Response(JSON.stringify(r.json), { status: r.status, headers: { "content-type": "application/json" } });
   });
-  await chrome.storage.sync.set({ enabled: true, api_key: "hgl_test", globalFloorPct: 80 });
+  // bundleWindowHours 0: these H0-05 tests cover one opener per favourite (bundling: test/ladder.test.js).
+  await chrome.storage.sync.set({ enabled: true, api_key: "hgl_test", globalFloorPct: 80, bundleWindowHours: 0 });
   await bootSW();
   await chrome.storage.local.set({ lastPresenceAt: NOON });
   await chrome.runtime.onInstalled._emit({ reason: "install" });

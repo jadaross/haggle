@@ -41,12 +41,14 @@ async function call(path, { apiKey, method = "GET", body } = {}) {
  * Idempotent on leadId. Errors: 401 invalid_api_key, 429 rate limit,
  * 422 floor_violation | content_violation, 502 generation_failed.
  */
-export function draftLead({ apiKey, leadId, item, buyer, messages = null, seller }) {
-  return call("/v2/leads/draft", {
-    apiKey,
-    method: "POST",
-    body: { lead_id: leadId, item, buyer, conversation: messages ? { messages } : null, seller },
-  });
+export function draftLead({ apiKey, leadId, item, buyer, messages = null, seller, variant = null, offerPrice = null, items = null, suggestions = null }) {
+  const body = { lead_id: leadId, item, buyer, conversation: messages ? { messages } : null, seller };
+  // H1-06 variants: offer_note (needs offer_price), bundle_opener (needs items); suggestions = cross-sell.
+  if (variant && variant !== "opener") body.variant = variant;
+  if (offerPrice != null) body.offer_price = offerPrice;
+  if (items?.length) body.items = items;
+  if (suggestions?.length) body.suggestions = suggestions;
+  return call("/v2/leads/draft", { apiKey, method: "POST", body });
 }
 
 /** POST /v2/conversations/upsert (H1-01) → { upserted }. */

@@ -119,7 +119,8 @@
   // ── Today ──────────────────────────────────────────────────────────────────
 
   function approvalCard(a, s, ui) {
-    const lead = a.kind === "lead" ? leadById(s, a.id) : null;
+    const ladder = a.kind === "ladder";
+    const lead = a.kind === "lead" ? leadById(s, a.id) : ladder ? leadById(s, String(a.id).slice(7)) : null;
     const editing = !!ui.editing[a.id];
     const text = ui.drafts?.[a.id] ?? a.text ?? "";
     const pct = lead?.draft?.intendedDiscountPct;
@@ -132,13 +133,15 @@
     const msg = editing
       ? `<textarea class="message-textarea" data-id="${esc(a.id)}" aria-label="Edit message">${esc(text)}</textarea>`
       : `<div class="message-text" data-action="edit" data-id="${esc(a.id)}">${esc(text)}</div>`;
-    const canApprove = a.kind === "lead";
+    const canApprove = a.kind === "lead" || a.kind === "ladder";
     const liked = U.ago(lead?.likedAt || lead?.createdAt);
     const sub = a.kind === "lead"
       ? `${a.buyer ? esc(a.buyer) : "A buyer"} favourited this${liked ? ` ${esc(liked)}` : ""}`
-      : esc(U.typeLabel(a.type));
+      : ladder
+        ? `Follow-up: ${a.buyer ? esc(a.buyer) : "the buyer"} didn't answer your opener. Offer <span class="num">${esc(U.money(a.offerPrice))}</span>?`
+        : esc(U.typeLabel(a.type));
     const id = esc(a.id);
-    const send = `<button class="btn ${a.isBelowFloor ? "btn-outline" : "btn-primary"}" data-action="approve" data-id="${id}">${a.isBelowFloor ? "Send anyway" : editing ? "Send edited" : "Send"}</button>`;
+    const send = `<button class="btn ${a.isBelowFloor ? "btn-outline" : "btn-primary"}" data-action="approve" data-id="${id}">${ladder ? "Send offer" : a.isBelowFloor ? "Send anyway" : editing ? "Send edited" : "Send"}</button>`;
     const edit = `<button class="btn ${a.isBelowFloor ? "btn-primary" : "btn-outline"}" data-action="edit" data-id="${id}">Edit</button>`;
     return `
       <div class="queue-card${a.isBelowFloor ? " below-floor" : ""}" data-approval="${id}">
@@ -150,9 +153,9 @@
         </div>
         ${a.reasoning ? `<p class="reasoning">${esc(a.reasoning)}</p>` : ""}
         ${banner}
-        <div class="bubble-wrap">${msg}</div>
+        ${ladder ? "" : `<div class="bubble-wrap">${msg}</div>`}
         <div class="card-actions">
-          ${canApprove ? (a.isBelowFloor ? edit + send : send + edit) : ""}
+          ${ladder ? send : canApprove ? (a.isBelowFloor ? edit + send : send + edit) : ""}
           <button class="btn btn-text" data-action="discard" data-id="${id}">Skip</button>
         </div>
         ${ui.errors?.[a.id] ? `<div class="form-msg error">${esc(ui.errors[a.id])}</div>` : ""}
