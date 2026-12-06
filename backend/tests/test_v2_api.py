@@ -39,7 +39,8 @@ async def test_auth_required(client, api_key, method, path, body, headers):
 async def test_settings_get_and_partial_put(client, api_key):
     r = await client.get("/v2/settings", headers=H)
     assert r.status_code == 200
-    assert r.json() == {"floor_pct": 80, "seller_persona": "Friendly test seller.", "daily_limit": 20, "bundle_tiers": [], "hard_daily_cap": settings.hard_daily_cap}
+    assert r.json() == {"floor_pct": 80, "seller_persona": "Friendly test seller.", "daily_limit": 20, "bundle_tiers": [], "hard_daily_cap": settings.hard_daily_cap,
+                        "negotiation": {"auto_accept_pct": 95, "max_concessions": 3, "round_to": 0.5, "item_overrides": {}}}
     r = await client.put("/v2/settings", headers=H, json={"floor_pct": 85, "bundle_tiers": [{"min_items": 2, "discount_pct": 10}]})
     assert r.status_code == 200
     body = r.json()

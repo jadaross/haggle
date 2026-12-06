@@ -220,12 +220,31 @@ class AuditResponse(BaseModel):
     inserted: int
 
 
+class ItemOverride(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    floor_pct: int | None = Field(default=None, ge=50, le=100)
+    auto_accept_pct: int | None = Field(default=None, ge=50, le=100)
+
+
+class NegotiationSettings(BaseModel):
+    """H1-05: mirrored from the extension's sync settings (the extension is the source of truth)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    auto_accept_pct: int = Field(default=95, ge=50, le=100)
+    max_concessions: int = Field(default=3, ge=0, le=10)
+    round_to: float = Field(default=0.5, ge=0, le=5)
+    item_overrides: dict[str, ItemOverride] = Field(default_factory=dict, max_length=1000)
+
+
 class SettingsOut(BaseModel):
     floor_pct: int
     seller_persona: str | None
     daily_limit: int
     bundle_tiers: list[BundleTier]
     hard_daily_cap: int
+    negotiation: NegotiationSettings
 
 
 class SettingsUpdate(BaseModel):
@@ -235,6 +254,30 @@ class SettingsUpdate(BaseModel):
     seller_persona: str | None = Field(default=None, max_length=500)
     daily_limit: int | None = Field(default=None, ge=1, le=50)
     bundle_tiers: list[BundleTier] | None = Field(default=None, max_length=5)
+    negotiation: NegotiationSettings | None = None
+
+
+# ── Offers (H1-05) ───────────────────────────────────────────────────────────
+
+
+class OfferUpsert(_Wire):
+    """An offer Haggle planned, sent or answered (extension lib/negotiator.js). `key` is the guard idempotency key."""
+
+    key: str = Field(..., min_length=1, max_length=200)
+    conversation_id: str | None = Field(default=None, max_length=64)
+    transaction_id: str | None = Field(default=None, max_length=32)
+    direction: Literal["seller", "buyer"]
+    action: str | None = Field(default=None, max_length=40)
+    price: float = Field(..., ge=0, le=100000)
+    currency: str = Field(default="GBP", max_length=8)
+    status: Literal["planned", "sent", "accepted", "rejected", "countered", "expired"]
+    offer_request_id: str | None = Field(default=None, max_length=32)
+
+
+class UpsertOffersRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    offers: list[OfferUpsert] = Field(..., max_length=200)
 
 
 # ── Next action (H1-02) ──────────────────────────────────────────────────────

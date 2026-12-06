@@ -32,9 +32,10 @@ from app.schemas.v2 import (
     UpsertBuyersRequest,
     UpsertConversationsRequest,
     UpsertItemsRequest,
+    UpsertOffersRequest,
     UpsertResponse,
 )
-from app.services import drafts, facts, inbox, next_action
+from app.services import drafts, facts, inbox, next_action, offers
 from app.services.event_processor import ProcessingError, resolve_api_key
 
 router = APIRouter(prefix="/v2", tags=["v2"])
@@ -94,6 +95,14 @@ async def conversations_upsert(
 ):
     """Upsert conversations from the extension's inbox store (H1-01). A lead link, once set, is kept."""
     n = await inbox.upsert_conversations(db, key.key_hash, body.conversations)
+    await db.commit()
+    return {"upserted": n}
+
+
+@router.post("/offers/upsert", response_model=UpsertResponse, responses=_ERR)
+async def offers_upsert(body: UpsertOffersRequest, key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db)):
+    """Record offers Haggle sent or answered (H1-05), keyed by the extension's guard key."""
+    n = await offers.upsert_offers(db, key.key_hash, body.offers)
     await db.commit()
     return {"upserted": n}
 
@@ -214,6 +223,7 @@ def _settings_out(key: ApiKey) -> dict:
         "daily_limit": key.daily_limit,
         "bundle_tiers": key.bundle_tiers or [],
         "hard_daily_cap": settings.hard_daily_cap,
+        "negotiation": key.negotiation or {},
     }
 
 
@@ -231,6 +241,8 @@ async def put_settings(body: SettingsUpdate, key: ApiKey = Depends(current_key),
             raise HTTPException(status_code=422, detail={"error": "validation_error", "detail": f"{field} cannot be null"})
     if "bundle_tiers" in changes and changes["bundle_tiers"] is None:
         changes["bundle_tiers"] = []
+    if "negotiation" in changes and changes["negotiation"] is None:
+        changes["negotiation"] = {}
     for k, v in changes.items():
         setattr(key, k, v)
     await db.commit()

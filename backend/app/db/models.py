@@ -21,6 +21,8 @@ class ApiKey(Base):
     daily_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     bundle_tiers: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)  # H0-07
+    # H1-05 (0007): {auto_accept_pct, max_concessions, round_to, item_overrides: {item_id: {floor_pct, auto_accept_pct}}}
+    negotiation: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     events: Mapped[list["FavouriteEvent"]] = relationship(back_populates="api_key_rel", foreign_keys="FavouriteEvent.api_key_hash", primaryjoin="ApiKey.key_hash == FavouriteEvent.api_key_hash")
@@ -210,6 +212,7 @@ class MessageLog(Base):
 
 class Offer(Base):
     __tablename__ = "offers"
+    __table_args__ = (UniqueConstraint("api_key_hash", "client_key", name="uq_offers_client_key"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     api_key_hash: Mapped[str] = mapped_column(Text, nullable=False, index=True)
@@ -219,7 +222,11 @@ class Offer(Base):
     action: Mapped[str | None] = mapped_column(Text)  # next-action that planned it (0004)
     price_minor: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)  # planned / sent / accepted / rejected / countered / expired
+    client_key: Mapped[str | None] = mapped_column(Text)  # 0007: the extension's guard key, unique per api key
+    offer_request_id: Mapped[str | None] = mapped_column(Text)  # 0007: the buyer offer request it answered
+    currency: Mapped[str] = mapped_column(Text, nullable=False, default="GBP")  # 0007
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
 
 class ItemFact(Base):
