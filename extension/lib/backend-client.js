@@ -58,3 +58,23 @@ export function upsertConversations({ apiKey, conversations }) {
 export function appendMessages({ apiKey, messages }) {
   return call("/v2/messages/append", { apiKey, method: "POST", body: { messages } });
 }
+
+/**
+ * POST /v2/conversations/{id}/next-action (H1-02) → { intent, sub_intents, action, reply_text, offer_price,
+ * missing_facts, needs_human, human_reason, confidence, reasoning, prompt_version, model, draft_id }.
+ */
+export function nextAction({ apiKey, conversationId, body }) {
+  return call(`/v2/conversations/${encodeURIComponent(conversationId)}/next-action`, { apiKey, method: "POST", body });
+}
+
+// ── Item facts (H1-03) ──
+const factPath = (itemId, key) => `/v2/items/${encodeURIComponent(itemId)}/facts${key ? `/${encodeURIComponent(key)}` : ""}`;
+export const getFacts = ({ apiKey, itemId }) => call(factPath(itemId), { apiKey });
+export const putFact = ({ apiKey, itemId, key, answer }) => call(factPath(itemId, key), { apiKey, method: "PUT", body: { answer } });
+export const deleteFact = ({ apiKey, itemId, key }) => call(factPath(itemId, key), { apiKey, method: "DELETE" });
+export const extractFacts = ({ apiKey, itemId, title, description }) =>
+  call(`${factPath(itemId)}/extract`, { apiKey, method: "POST", body: { title: title || "", description } });
+export const pendingFacts = ({ apiKey }) => call("/v2/facts/pending", { apiKey });
+
+/** POST /v2/offers/upsert (H1-05) → { upserted }. */
+export const upsertOffers = ({ apiKey, offers }) => call("/v2/offers/upsert", { apiKey, method: "POST", body: { offers } });

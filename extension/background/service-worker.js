@@ -17,6 +17,7 @@ import { findConversation, getConversation } from "../lib/messages.js";
 import { debugWrite } from "../lib/debug-write.js";
 import { pollInbox, nextInboxDelayMs, getConversations } from "../lib/conversations.js";
 import { getSettings, saveSettings } from "../lib/storage.js";
+import * as facts from "../lib/facts.js";
 
 const LAST_POLL_KEY = "last_poll_ts";
 const POLL_DEBOUNCE_MS = 30_000;
@@ -46,7 +47,22 @@ scheduler.register({
     await broadcast();
   },
 });
-scheduler.register({ name: "refresh-wardrobe", periodMin: 30, jitterPct: 0.3, run: () => getWardrobe({ maxAgeMs: 25 * 60_000 }) });
+scheduler.register({
+  name: "refresh-wardrobe",
+  periodMin: 30,
+  jitterPct: 0.3,
+  run: async () => {
+    await getWardrobe({ maxAgeMs: 25 * 60_000 });
+    // H1-03, backend only (no Vinted reads): facts from changed descriptions, pending questions, wardrobe defaults.
+    try {
+      await facts.extractChanged();
+      await facts.refreshPending();
+      await facts.getFacts(facts.WILDCARD, { maxAgeMs: 0 });
+    } catch (e) {
+      console.warn("[Haggle] facts refresh:", e.message);
+    }
+  },
+});
 scheduler.register({
   name: leads.SEND_JOB,
   run: async (ctx) => {
@@ -72,6 +88,39 @@ async function maybePoll() {
 }
 
 // ── State snapshot for the sidebar (H0-06) ──────────────────────────────────
+
+/** {title, price, photo} for one of your items, from the caches (no reads). */
+async function itemCard(itemId, all = null) {
+  const id = String(itemId);
+  const w = ((await chrome.storage.local.get("wardrobeCache")).wardrobeCache?.items || []).find((x) => String(x.id) === id);
+  if (w) {
+    const p = Number(w.price?.amount ?? w.price);
+    return { title: w.title || null, price: Number.isFinite(p) && p > 0 ? p : null, photo: w.photos?.[0]?.url || w.photos?.[0]?.full_size_url || null };
+  }
+  const lead = Object.values(all || (await leads.getLeads())).find((l) => String(l.itemId) === id && l.item);
+  return lead ? { title: lead.item.title, price: lead.item.price, photo: lead.item.photo || null } : null;
+}
+
+async function factsState(allLeads) {
+  const convs = await getConversations();
+  const pending = [];
+  for (const p of await facts.getPendingCached()) {
+    const first = convs[p.conversation_ids?.[0]];
+    pending.push({
+      itemId: p.item_id, key: p.question_key, label: facts.FACT_LABELS[p.question_key] || p.question_key,
+      askCount: p.ask_count, firstAskedAt: p.first_asked_at, buyer: first?.buyerLogin || null,
+      conversationIds: p.conversation_ids || [], item: await itemCard(p.item_id, allLeads),
+    });
+  }
+  const cache = (await chrome.storage.local.get(facts.CACHE_KEY))[facts.CACHE_KEY] || {};
+  const defaults = Object.fromEntries((cache[facts.WILDCARD]?.facts || []).filter((f) => f.item_id === facts.WILDCARD).map((f) => [f.question_key, f.answer]));
+  return { pending, labels: facts.FACT_LABELS, common: facts.COMMON_KEYS, defaults };
+}
+
+async function handleGetItemFacts(itemId) {
+  const list = await facts.getFacts(itemId, { maxAgeMs: 0 });
+  return { ok: true, facts: list, item: await itemCard(itemId) };
+}
 
 async function getState() {
   const settings = await getSettings();
@@ -101,6 +150,7 @@ async function getState() {
       executed: newestFirst(await guard.getAuditLog({ status: "executed", limit: 20 })),
     },
     leads: all.slice(0, 200),
+    facts: await factsState(all).catch(() => ({ pending: [], labels: facts.FACT_LABELS, common: facts.COMMON_KEYS, defaults: {} })),
   };
 }
 
@@ -115,7 +165,7 @@ async function broadcast() {
 // Kill switch / modes / breaker changed anywhere (popup, sidebar, guard) → push fresh state.
 let broadcastTimer = null;
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "sync" && !("guardState" in changes) && !(leads.LEADS_KEY in changes)) return;
+  if (area !== "sync" && !("guardState" in changes) && !(leads.LEADS_KEY in changes) && !(facts.PENDING_KEY in changes)) return;
   clearTimeout(broadcastTimer);
   broadcastTimer = setTimeout(() => broadcast().catch(() => {}), 300);
 });
@@ -170,6 +220,10 @@ const ROUTES = {
   SET_QUIET_HOURS: (m) => guard.setQuietHours(m.quietHours || {}).then(ok),
   SET_BUDGETS: (m) => guard.setBudgetOverrides(clampBudgets(m.overrides)).then(ok),
   SAVE_SETTINGS: (m) => handleSaveSettings(m.settings || {}),
+  // Facts (H1-03)
+  GET_ITEM_FACTS: (m) => handleGetItemFacts(String(m.itemId)),
+  SAVE_FACT: (m) => facts.saveFact(String(m.itemId), m.key, String(m.answer || "")).then((fact) => ({ ok: true, fact })).finally(broadcast),
+  DELETE_FACT: (m) => facts.deleteFact(String(m.itemId), m.key).then(ok).finally(broadcast),
   // Popup and debug
   "presence.heartbeat": () => guard.recordPresence().then(ok),
   "guard.status": () => guard.getStatus(),

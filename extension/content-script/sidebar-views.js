@@ -108,11 +108,11 @@
 
   // ── Shared row pieces ──────────────────────────────────────────────────────
 
-  function thumb(photo) {
+  const thumb = (U.thumb = function (photo) {
     return photo
       ? `<span class="thumb"><img src="${esc(photo)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`
       : `<span class="thumb">${U.icon("garment", 22)}</span>`;
-  }
+  });
 
   const leadById = (s, id) => (s.leads || []).find((l) => l.id === id);
 
@@ -217,7 +217,7 @@
       const fb = l.buyer?.feedbackCount;
       const who = [esc(l.buyer?.login || l.buyerId), fb == null ? "" : fb === 0 ? "no reviews" : `${fb} ${fb === 1 ? "review" : "reviews"}`].filter(Boolean).join(" · ");
       const wait = l.waitReason && !["sent", "skipped", "discarded", "awaiting_approval"].includes(l.state) ? `<div class="item-sub">Waiting: ${esc(U.words(l.waitReason))}</div>` : "";
-      return `<div class="lead-row" data-lead="${esc(l.id)}" data-state="${esc(l.state)}">${thumb(l.item?.photo)}
+      return `<div class="lead-row" data-lead="${esc(l.id)}" data-state="${esc(l.state)}" data-action="open-item" data-item="${esc(l.itemId)}" role="button" tabindex="0">${thumb(l.item?.photo)}
         <div class="item-main">
           <div class="item-line"><span class="item-title">${esc(l.item?.title || l.titleHint || `Item ${l.itemId}`)}</span>${l.item?.price ? `<span class="item-price num">${esc(U.money(l.item.price))}</span>` : ""}</div>
           <div class="item-line sub"><span class="item-sub">${who}</span><span class="lead-status ${tone}"><span class="dot"></span>${esc(status)}</span></div>

@@ -2,8 +2,10 @@
  * sidebar.js — mounts the Haggle sidebar on Vinted pages and wires events (H0-06).
  *
  * Load order (manifest.json): lib/presence.js, sidebar-util.js, sidebar-css.js,
- * sidebar-views.js, sidebar.js — all share window.Haggle (no ES modules in
- * content scripts, no build step). Renders in a Shadow DOM.
+ * sidebar-views.js, sidebar-facts.js, sidebar-inbox.js, sidebar.js — all share
+ * window.Haggle (no ES modules in content scripts, no build step). Renders in a
+ * Shadow DOM. Feature files add views to H.views, CSS to H.extraCss and click
+ * handlers to H.extraActions[name](el, ctx); ctx = {send, load, render, ui, q, state, flash}.
  *
  * Talks to the service worker only through typed messages:
  *   GET_STATE → snapshot · APPROVE {id, text} · DISCARD {id} · SET_MODE {actionType, mode}
@@ -46,7 +48,7 @@
   document.documentElement.appendChild(host);
   const shadow = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");
-  style.textContent = H.css();
+  style.textContent = H.css() + (H.extraCss || []).join("\n");
   shadow.appendChild(style);
   const root = document.createElement("div");
   root.id = "sidebar";
@@ -157,13 +159,16 @@
     return out;
   };
 
+  const ctx = { send, load, render: () => render(), ui, q, state: () => state, flash: (k, t) => flash(k, t) };
+
   root.addEventListener("click", (e) => {
     const tabBtn = e.target.closest("[data-tab]");
-    if (tabBtn) { ui.tab = tabBtn.dataset.tab; ui.confirm = null; render(); return; }
+    if (tabBtn) { ui.tab = tabBtn.dataset.tab; ui.confirm = null; ui.drawer = null; render(); return; }
     const el = e.target.closest("[data-action]");
-    if (!el || !actions[el.dataset.action]) return;
+    const fn = el && (actions[el.dataset.action] || H.extraActions?.[el.dataset.action]);
+    if (!fn) return;
     e.stopPropagation();
-    actions[el.dataset.action](el);
+    fn(el, ctx);
   });
   /** One path for the mode select and its segmented buttons: auto always asks first. */
   function chooseMode(actionType, mode) {
@@ -184,6 +189,7 @@
       const d = q("[data-floor-display]");
       if (d) d.textContent = `${e.target.value}% off`;
     }
+    for (const f of H.extraInput || []) f(e, ctx);
   });
 
   chrome.runtime.onMessage.addListener((message) => {
@@ -209,6 +215,7 @@
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !ui.open) return;
     if (ui.confirm) ui.confirm = null;
+    else if (ui.drawer) ui.drawer = null;
     else ui.open = false;
     render();
   });
@@ -227,6 +234,6 @@
   // Countdowns ("sends in 12m") stay fresh while open.
   setInterval(() => { if (ui.open && !ui.confirm && !typing()) render(); }, 30_000);
 
-  H.sidebar = { render, load, ui, getState: () => state, actions };
+  H.sidebar = { render, load, ui, getState: () => state, actions, ctx };
   load();
 })(window.Haggle = window.Haggle || {});

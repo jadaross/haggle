@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Haggle — Vinted Sales Agent",
+  "name": "Haggle \u2014 Vinted Sales Agent",
   "version": "0.1.0",
   "description": "AI-powered messages to buyers who favourite your Vinted listings.",
   "permissions": [
@@ -50,6 +50,8 @@
         "content-script/sidebar-util.js",
         "content-script/sidebar-css.js",
         "content-script/sidebar-views.js",
+        "content-script/sidebar-facts.js",
+        "content-script/sidebar-inbox.js",
         "content-script/sidebar.js"
       ],
       "run_at": "document_idle"
