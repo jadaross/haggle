@@ -46,23 +46,51 @@
     return `£${Number.isInteger(v) ? v : v.toFixed(2)}`;
   };
 
-  U.hIcon = function (size) {
-    const r = (size * 0.26).toFixed(2);
-    const fs = Math.round(size * 0.54);
-    const barH = Math.max(2, Math.round(size * 0.08));
-    return `<div class="h-icon" style="width:${size}px;height:${size}px;border-radius:${r}px;"><span class="h-char" style="font-size:${fs}px;margin-bottom:${barH}px;">h</span><div class="h-bar" style="height:${barH}px;"></div></div>`;
+  /** Minutes/hours in words for status lines: "12 min", "2 h 5 min", "3 days". */
+  U.span = function (ms) {
+    const m = Math.max(1, Math.round(ms / 60_000));
+    if (m < 60) return `${m} min`;
+    if (m < 1440) { const h = Math.floor(m / 60); const r = m % 60; return r ? `${h} h ${r} min` : `${h} h`; }
+    const d = Math.floor(m / 1440);
+    return `${d} ${d === 1 ? "day" : "days"}`;
+  };
+  U.ago = function (ts, now = Date.now()) {
+    const t = typeof ts === "string" ? Date.parse(ts) : ts;
+    if (!t || !Number.isFinite(t)) return "";
+    return now - t < 60_000 ? "just now" : `${U.span(now - t)} ago`;
   };
 
-  const PILL = {
-    blue: { color: "#1e40af", bg: "rgba(30,64,175,0.10)" },
-    amber: { color: "#b45309", bg: "rgba(180,83,9,0.10)" },
-    accent: { color: "#e85d2c", bg: "rgba(232,93,44,0.11)" },
-    grey: { color: "#a89180", bg: "rgba(168,145,128,0.20)" },
-    red: { color: "#991b1b", bg: "rgba(153,27,27,0.10)" },
+  /** "you_spoke_last" / "draft_rejected:floor_violation" → plain words. */
+  U.words = function (s) {
+    return String(s == null ? "" : s).replace(/[_:]+/g, " ").replace(/\s+/g, " ").trim();
   };
-  U.pill = function (text, tone = "blue") {
-    const t = PILL[tone] || PILL.blue;
-    return `<span class="status-pill" style="color:${t.color};background:${t.bg};">${U.esc(text)}</span>`;
+
+  /** The Haggle mark: two triangles meeting in the middle. variant: color | reversed | muted. */
+  const MARK = {
+    color: ['fill="#007782" stroke="#007782"', 'fill="#7FBFC4" stroke="#7FBFC4"'],
+    reversed: ['fill="#FFFFFF" stroke="#FFFFFF"', 'fill="#FFFFFF" stroke="#FFFFFF" fill-opacity=".55" stroke-opacity=".55"'],
+    muted: ['fill="#9AA9AB" stroke="#9AA9AB"', 'fill="#CBD5D6" stroke="#CBD5D6"'],
+  };
+  U.mark = function (size = 26, variant = "color") {
+    const [a, b] = MARK[variant] || MARK.color;
+    return `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">` +
+      `<path d="M6 10L21 24L6 38Z" ${a} stroke-width="4" stroke-linejoin="round"/>` +
+      `<path d="M42 10L27 24L42 38Z" ${b} stroke-width="4" stroke-linejoin="round"/></svg>`;
+  };
+
+  /** Inline stroke icons (24×24, 2px, round caps). Decorative: aria-hidden. */
+  const ICONS = {
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    shield: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    alert: '<path d="M10.3 4.1L2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 4.1a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+    stop: '<circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1"/>',
+    tick: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    garment: '<path d="M9 3l3 2 3-2 5 3-2 4-2-1v12H8V9l-2 1-2-4 5-3z"/>',
+    chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/>',
+  };
+  U.icon = function (name, size = 16, cls = "") {
+    return `<svg class="ico${cls ? " " + cls : ""}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name] || ""}</svg>`;
   };
 
   /** Guard action types, in display order, with plain-English labels. */

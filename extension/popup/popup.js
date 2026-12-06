@@ -16,9 +16,15 @@ function floorToDiscount(floorPct) {
 }
 function updateFloorExample(maxDiscountPct) {
   const minAccept = (EXAMPLE_PRICE * (100 - maxDiscountPct)) / 100;
-  const minStr = Number.isInteger(minAccept) ? `£${minAccept}` : `£${minAccept.toFixed(2)}`;
-  $("floor-example").textContent = `On a £${EXAMPLE_PRICE} listing, accept down to ${minStr}`;
+  // The swing tag shows "On a £50 listing / £50.00" and this, the lowest price accepted.
+  $("floor-example").textContent = `£${minAccept.toFixed(2)}`;
 }
+
+const MODE_DESC = {
+  dry_run: "Drafts and logs what it would send. Nothing leaves.",
+  approve: "Every opener waits for you in the sidebar.",
+  auto: "Sends within your limits; asks before going below your floor.",
+};
 
 async function init() {
   // Trigger a passive poll on popup open (debounced in the SW). This refreshes
@@ -53,14 +59,27 @@ async function init() {
   const banner = $("pending-banner");
   if (queueLen > 0) {
     banner.classList.remove("hidden");
-    $("pending-banner-text").textContent = `${queueLen} ${queueLen === 1 ? "item needs" : "items need"} review`;
+    $("pending-banner-text").textContent = `${queueLen} ${queueLen === 1 ? "opener" : "openers"} waiting for you`;
   } else {
     banner.classList.add("hidden");
   }
 
-  // Stats strip: sent today (guard budget) and leads in flight
-  $("stat-sent").textContent = String(status.budgetsUsed?.unsolicited?.day ?? 0);
-  $("stat-negotiating").textContent = String(all.filter((l) => ["enriched", "scheduled", "drafted"].includes(l.state)).length);
+  // Today: sent today (guard budget, with its daily cap as a meter) and leads in flight
+  const used = status.budgetsUsed?.unsolicited;
+  const sent = used?.day ?? 0;
+  $("stat-sent").textContent = String(sent);
+  const cap = used?.perDay;
+  if (cap > 0) {
+    const meter = $("sent-meter");
+    meter.classList.remove("hidden");
+    meter.setAttribute("aria-valuemax", String(cap));
+    meter.setAttribute("aria-valuenow", String(Math.min(sent, cap)));
+    meter.setAttribute("aria-valuetext", `${sent} of ${cap} openers sent today`);
+    $("sent-meter-fill").style.width = `${Math.min(100, (sent / cap) * 100)}%`;
+  }
+  const queued = all.filter((l) => ["enriched", "scheduled", "drafted"].includes(l.state)).length;
+  $("stat-negotiating").textContent = String(queued);
+  $("queue-label").textContent = queued === 1 ? "opener in the queue" : "openers in the queue";
 }
 
 function setActiveMode(mode) {
@@ -68,6 +87,8 @@ function setActiveMode(mode) {
     if (el.dataset.mode === mode) {
       el.classList.add("active");
       el.querySelector("input").checked = true;
+      const desc = $("mode-desc");
+      if (desc) desc.textContent = MODE_DESC[mode] || "";
     } else {
       el.classList.remove("active");
       el.querySelector("input").checked = false;
@@ -95,13 +116,21 @@ function notifyBackground() {
 
 // ── Event listeners ──────────────────────────────────────────────────────────
 
+function chooseMode(mode) {
+  if (mode === currentMode && document.querySelector(`.mode-option[data-mode="${mode}"]`)?.classList.contains("active")) return;
+  currentMode = mode;
+  setActiveMode(mode);
+  guard.setMode(MODE_TYPE, mode).then(notifyBackground);
+}
+
 document.querySelectorAll(".mode-option").forEach((el) => {
   el.addEventListener("click", (e) => {
     e.preventDefault();
-    const mode = el.dataset.mode;
-    currentMode = mode;
-    setActiveMode(mode);
-    guard.setMode(MODE_TYPE, mode).then(notifyBackground);
+    chooseMode(el.dataset.mode);
+  });
+  // Arrow keys move between the (visually hidden) radios without a click.
+  el.querySelector("input").addEventListener("change", (e) => {
+    if (e.target.checked) chooseMode(el.dataset.mode);
   });
 });
 
@@ -114,6 +143,7 @@ $("floor-pct").addEventListener("input", (e) => {
 
 $("enabled-toggle").addEventListener("change", (e) => {
   debouncedSave({ enabled: e.target.checked }, true);
+  renderSafety().catch(() => {});
 });
 
 $("pending-link").addEventListener("click", async (e) => {
@@ -139,20 +169,28 @@ export async function renderSafety() {
   try { setActiveMode(status.modes[MODE_TYPE] || "dry_run"); } catch { /* mode radios not mounted */ }
   $("kill-toggle").checked = status.killSwitch;
   $("kill-section").classList.toggle("engaged", status.killSwitch);
-  $("kill-desc").textContent = status.killSwitch
-    ? "On: Haggle is stopped. Nothing is read or sent."
-    : "Off: Haggle can act within its limits.";
+  $("kill-label").textContent = status.killSwitch ? "Kill switch on: turn off" : "Stop everything";
   const b = status.breaker;
   const banner = $("breaker-banner");
   if (b.open) {
     const until = new Date(b.until).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
-    $("breaker-detail").textContent =
-      `Vinted pushed back (${b.reason}) at ${new Date(b.trippedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. ` +
-      `Haggle stays paused until ${until}. Check your Vinted account for warnings before resetting.`;
+    const at = b.trippedAt ? ` at ${new Date(b.trippedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
+    $("breaker-detail").textContent = `Vinted returned ${b.reason}${at}. Haggle stays paused until ${until}.`;
     banner.classList.remove("hidden");
   } else {
     banner.classList.add("hidden");
   }
+
+  // Header: muted mark and a one-line status from what we know.
+  const enabled = $("enabled-toggle").checked;
+  const tone = b.open ? "paused" : status.killSwitch ? "stopped" : enabled ? "on" : "off";
+  $("header").dataset.tone = tone;
+  $("status-text").textContent = {
+    paused: "Paused",
+    stopped: "Stopped. Nothing is read or sent.",
+    on: "Watching for new favourites.",
+    off: "Off.",
+  }[tone];
   return status;
 }
 

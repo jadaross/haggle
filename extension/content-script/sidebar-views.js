@@ -19,100 +19,143 @@
 
   // ── Header, tabs, FAB ──────────────────────────────────────────────────────
 
+  function runState(s) {
+    const g = s.guard || {};
+    if (g.breaker?.open) return ["danger", "Paused"];
+    if (g.killSwitch) return ["danger", "Stopped"];
+    return s.settings?.enabled ? ["on", "Running"] : ["off", "Off"];
+  }
+
   V.header = function (s) {
-    const on = !!s.settings?.enabled;
-    const color = on ? "#e85d2c" : "#a89180";
+    const [tone, label] = runState(s);
     return `
       <header class="sidebar-header">
-        <div class="header-left">${U.hIcon(26)}<span class="wordmark">haggle</span></div>
-        <div class="agent-active-pill" style="color:${color};border-color:${color}44;">
-          <span class="active-dot" style="background:${color};"></span>${on ? "agent on" : "agent off"}
-        </div>
+        <div class="header-left">${U.mark(26, tone === "on" ? "color" : "muted")}<span class="wordmark">Haggle</span>
+          <span class="run-pill ${tone}">${label}</span></div>
+        <button class="icon-btn" data-action="toggle-popover" aria-label="Close Haggle">${U.icon("x", 20)}</button>
       </header>`;
   };
 
   V.tabs = function (s, ui) {
     const n = (s.approvals || []).length;
-    return `<nav class="tabs-bar">${V.TABS.map(([id, label]) => `
-      <button class="tab-btn${ui.tab === id ? " active" : ""}" data-tab="${id}">${label}${id === "today" && n ? `<span class="count">${n}</span>` : ""}</button>`).join("")}
+    return `<nav class="tabs-bar" aria-label="Haggle sections">${V.TABS.map(([id, label]) => `
+      <button class="tab-btn${ui.tab === id ? " active" : ""}" data-tab="${id}"${ui.tab === id ? ' aria-current="page"' : ""}>${label}${id === "today" && n ? `<span class="count">${n}</span>` : ""}</button>`).join("")}
     </nav>`;
   };
 
   V.fab = function (s, ui) {
     const n = (s.approvals || []).length;
     const alarm = s.guard?.breaker?.open || s.guard?.killSwitch;
-    const badge = alarm ? `<span class="fab-badge">!</span>` : n ? `<span class="fab-badge">${n > 99 ? "99+" : n}</span>` : "";
-    return `<button class="fab${ui.open ? " fab-open" : ""}" data-action="toggle-popover" aria-label="${ui.open ? "Close" : "Open"} Haggle">${U.hIcon(28)}${badge}</button>`;
+    const badge = alarm ? `<span class="fab-badge alarm">!</span>` : n ? `<span class="fab-badge">${n > 99 ? "99+" : n}</span>` : "";
+    return `<button class="fab${ui.open ? " fab-open" : ""}" data-action="toggle-popover" aria-label="${ui.open ? "Close" : "Open"} Haggle">${U.mark(26, "reversed")}${badge}</button>`;
   };
 
   // ── Safety strip (every guard status field) ────────────────────────────────
 
   V.safetyStrip = function (g) {
-    if (!g) return `<section class="safety"><div class="muted">Loading safety status…</div></section>`;
-    const parts = [];
+    if (!g) return `<section class="safety"><div class="safety-row"><span class="muted">Loading safety status…</span></div></section>`;
+    const q = g.quietHours || {};
+    const used = g.budgetsUsed || {};
+    const op = used.unsolicited;
+    const opener = op ? `<span class="safety-count num">${op.day}/${op.perDay} sent</span>` : "";
+    const rows = [];
     if (g.breaker?.open) {
-      parts.push(`<div class="banner danger" data-field="breaker">
-        <span><b>Paused:</b> Vinted pushed back (${esc(g.breaker.reason)}). Nothing runs until ${esc(U.clock(g.breaker.until))} ${esc(U.until(g.breaker.until))}.</span>
-        <button data-action="ask-reset-breaker">Reset…</button></div>`);
+      rows.push(`<div class="safety-row banner danger" data-field="breaker">${U.icon("alert", 18)}
+        <span class="safety-text"><b>Paused.</b> Vinted pushed back (${esc(g.breaker.reason)}). Nothing runs until ${esc(U.clock(g.breaker.until))} ${esc(U.until(g.breaker.until))}.</span>
+        <button class="btn btn-sm btn-dark" data-action="ask-reset-breaker">Reset</button></div>`);
     }
     if (g.killSwitch) {
-      parts.push(`<div class="banner warn" data-field="killSwitch"><span><b>Kill switch on.</b> Haggle won't read or write anything.</span><button data-action="kill-switch" data-on="false">Turn off</button></div>`);
+      rows.push(`<div class="safety-row banner danger" data-field="killSwitch">${U.icon("stop", 18)}
+        <span class="safety-text"><b>Kill switch on.</b> Haggle won't read or write anything.</span>
+        <button class="btn btn-sm btn-dark" data-action="kill-switch" data-on="false">Turn off</button></div>`);
     }
     for (const [type, b] of Object.entries(g.typeBreakers || {})) {
-      parts.push(`<div class="banner warn" data-field="typeBreakers"><span>${esc(U.typeLabel(type))} paused (${esc(b.reason)}) ${esc(U.until(b.until))}.</span></div>`);
+      rows.push(`<div class="safety-row banner warn" data-field="typeBreakers">${U.icon("alert", 18)}
+        <span class="safety-text">${esc(U.typeLabel(type))} paused (${esc(b.reason)}) ${esc(U.until(b.until))}.</span></div>`);
     }
-    const q = g.quietHours || {};
-    const chips = [
-      g.killSwitch ? `<span class="chip bad" data-field="killSwitch">kill switch on</span>` : `<button class="chip ok" data-field="killSwitch" data-action="kill-switch" data-on="true" title="Stop everything">kill switch off</button>`,
-      g.breaker?.open ? `<span class="chip bad" data-field="breaker">breaker open</span>` : `<span class="chip ok" data-field="breaker">breaker closed</span>`,
+    if (!rows.length) {
+      if (g.quietHoursActive && q.enabled !== false) {
+        rows.push(`<div class="safety-row banner warn">${U.icon("clock", 18)}
+          <span class="safety-text"><b>Quiet hours.</b> Nothing goes out until ${esc(q.end)}.</span>${opener}</div>`);
+      } else if (!g.userPresent) {
+        rows.push(`<div class="safety-row banner warn">${U.icon("clock", 18)}
+          <span class="safety-text"><b>You're away.</b> No automated writes until you use Vinted again.</span>${opener}</div>`);
+      } else {
+        rows.push(`<div class="safety-row ok">${U.icon("shield", 18, "ico-ok")}
+          <span class="safety-text"><b>All clear.</b> ${q.enabled === false ? "Quiet hours are off." : `Quiet from ${esc(q.start)} to ${esc(q.end)}.`}</span>${opener}</div>`);
+      }
+    }
+    const state = [
+      g.killSwitch ? `<span data-field="killSwitch">Kill switch on</span>` : `<button class="link-btn" data-field="killSwitch" data-action="kill-switch" data-on="true" title="Stop everything">Kill switch off</button>`,
+      `<span data-field="breaker">${g.breaker?.open ? "breaker open" : "breaker closed"}</span>`,
       q.enabled === false
-        ? `<span class="chip" data-field="quietHours">quiet hours off</span>`
-        : `<span class="chip${g.quietHoursActive ? " warn" : ""}" data-field="quietHours">quiet ${esc(q.start)}–${esc(q.end)}${g.quietHoursActive ? " · now" : ""}</span>`,
-      g.userPresent ? `<span class="chip ok" data-field="userPresent">you're active</span>` : `<span class="chip warn" data-field="userPresent">you're away: no automated writes</span>`,
+        ? `<span data-field="quietHours">quiet hours off</span>`
+        : `<span data-field="quietHours">quiet ${esc(q.start)}–${esc(q.end)}${g.quietHoursActive ? " · now" : ""}</span>`,
+      g.userPresent ? `<span data-field="userPresent">you're active</span>` : `<span data-field="userPresent">you're away: no automated writes</span>`,
     ];
-    const used = g.budgetsUsed || {};
     const budgets = U.BUCKETS.filter((b) => used[b]).map((b) => {
       const u = used[b];
       const full = u.day >= u.perDay || u.hour >= u.perHour;
-      return `<span class="${full ? "full" : ""}" data-bucket="${b}"><b>${b}</b> ${u.day}/${u.perDay}</span>`;
+      return `<span class="num${full ? " full" : ""}" data-bucket="${b}">${b} ${u.day}/${u.perDay}</span>`;
     });
     const auto = Object.entries(g.modes || {}).filter(([, m]) => m === "auto").map(([t]) => U.typeLabel(t));
-    return `<section class="safety">${parts.join("")}
-      <div class="chips">${chips.join("")}</div>
-      <div class="budgets" data-field="budgetsUsed">today: ${budgets.join(" · ")}</div>
-      <div class="budgets" data-field="modes">auto: ${auto.length ? esc(auto.join(", ")) : "nothing (dry-run/approve only)"}</div>
+    return `<section class="safety">${rows.join("")}
+      <div class="safety-detail">${state.join(", ")}.</div>
+      <div class="safety-detail" data-field="budgetsUsed">Today: ${budgets.join(" · ")}</div>
+      <div class="safety-detail" data-field="modes">Auto: ${auto.length ? esc(auto.join(", ")) : "nothing (dry run and approve only)"}</div>
     </section>`;
   };
 
+  // ── Shared row pieces ──────────────────────────────────────────────────────
+
+  function thumb(photo) {
+    return photo
+      ? `<span class="thumb"><img src="${esc(photo)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`
+      : `<span class="thumb">${U.icon("garment", 22)}</span>`;
+  }
+
+  const leadById = (s, id) => (s.leads || []).find((l) => l.id === id);
+
   // ── Today ──────────────────────────────────────────────────────────────────
 
-  function approvalCard(a, ui) {
+  function approvalCard(a, s, ui) {
+    const lead = a.kind === "lead" ? leadById(s, a.id) : null;
     const editing = !!ui.editing[a.id];
     const text = ui.drafts?.[a.id] ?? a.text ?? "";
+    const pct = lead?.draft?.intendedDiscountPct;
+    const offer = a.price && Number.isFinite(Number(pct)) && Number(pct) > 0 ? Math.round(a.price * (100 - pct)) / 100 : null;
     const banner = a.isBelowFloor
-      ? `<div class="below-floor-banner"><span>⚠</span><span>implies a price below your floor${a.floorPrice ? ` (${esc(U.money(a.floorPrice))})` : ""}</span></div>`
+      ? `<div class="below-floor-banner">${U.icon("alert", 16)}<span>${offer != null && a.floorPrice
+          ? `This offers ${esc(U.money(offer))}, under your ${esc(U.money(a.floorPrice))} floor for this item.`
+          : `This draft implies a price below your floor${a.floorPrice ? ` (${esc(U.money(a.floorPrice))})` : ""}.`}</span></div>`
       : "";
     const msg = editing
-      ? `<textarea class="message-textarea" data-id="${esc(a.id)}">${esc(text)}</textarea>`
+      ? `<textarea class="message-textarea" data-id="${esc(a.id)}" aria-label="Edit message">${esc(text)}</textarea>`
       : `<div class="message-text" data-action="edit" data-id="${esc(a.id)}">${esc(text)}</div>`;
     const canApprove = a.kind === "lead";
+    const liked = U.ago(lead?.likedAt || lead?.createdAt);
+    const sub = a.kind === "lead"
+      ? `${a.buyer ? esc(a.buyer) : "A buyer"} favourited this${liked ? ` ${esc(liked)}` : ""}`
+      : esc(U.typeLabel(a.type));
+    const id = esc(a.id);
+    const send = `<button class="btn ${a.isBelowFloor ? "btn-outline" : "btn-primary"}" data-action="approve" data-id="${id}">${a.isBelowFloor ? "Send anyway" : editing ? "Send edited" : "Send"}</button>`;
+    const edit = `<button class="btn ${a.isBelowFloor ? "btn-primary" : "btn-outline"}" data-action="edit" data-id="${id}">Edit</button>`;
     return `
-      <div class="queue-card${a.isBelowFloor ? " below-floor" : ""}" data-approval="${esc(a.id)}">${banner}
-        <div class="card-body">
-          <div class="card-top">
-            <span class="item-title">${esc(a.title || U.typeLabel(a.type))}</span>
-            <span class="card-meta">${a.buyer ? `@${esc(a.buyer)}` : ""}${a.price ? ` · ${esc(U.money(a.price))}` : ""}</span>
+      <div class="queue-card${a.isBelowFloor ? " below-floor" : ""}" data-approval="${id}">
+        <div class="item-row">${thumb(lead?.item?.photo)}
+          <div class="item-main">
+            <div class="item-line"><span class="item-title">${esc(a.title || U.typeLabel(a.type))}</span>${a.price ? `<span class="item-price num">${esc(U.money(a.price))}</span>` : ""}</div>
+            <div class="item-sub">${sub}</div>
           </div>
-          ${a.reasoning ? `<div class="reasoning-chip"><span class="reasoning-prefix">agent: </span>${esc(a.reasoning)}</div>` : ""}
-          <div class="proposed-label">${esc(U.typeLabel(a.type)).toUpperCase()}</div>
-          ${msg}
-          <div class="card-actions">
-            ${canApprove ? `<button class="btn-send" data-action="approve" data-id="${esc(a.id)}">${editing ? "✓ send edited" : "✓ approve"}</button>` : ""}
-            ${canApprove ? `<button class="btn-edit" data-action="edit" data-id="${esc(a.id)}">edit</button>` : ""}
-            <button class="btn-skip" data-action="discard" data-id="${esc(a.id)}">discard</button>
-          </div>
-          ${ui.errors?.[a.id] ? `<div class="form-msg" style="color:var(--red)">${esc(ui.errors[a.id])}</div>` : ""}
         </div>
+        ${a.reasoning ? `<p class="reasoning">${esc(a.reasoning)}</p>` : ""}
+        ${banner}
+        <div class="bubble-wrap">${msg}</div>
+        <div class="card-actions">
+          ${canApprove ? (a.isBelowFloor ? edit + send : send + edit) : ""}
+          <button class="btn btn-text" data-action="discard" data-id="${id}">Skip</button>
+        </div>
+        ${ui.errors?.[a.id] ? `<div class="form-msg error">${esc(ui.errors[a.id])}</div>` : ""}
       </div>`;
   }
 
@@ -121,9 +164,9 @@
     const text = e.payload && typeof e.payload.text === "string" ? e.payload.text : "";
     const canEnable = shortcut && modes[mt] && modes[mt] !== "auto";
     return `<div class="entry" data-audit="${esc(e.id)}">
-      <div class="entry-top"><span class="entry-summary">${esc(e.summary || U.typeLabel(e.type))}</span><span class="entry-time">${esc(U.timeAgo(e.ts))}</span></div>
+      <div class="entry-top">${U.icon("tick", 16, e.status === "executed" ? "ico-ok" : "ico-muted")}<span class="entry-summary">${esc(e.summary || U.typeLabel(e.type))}</span><span class="entry-time">${esc(U.ago(e.ts))}</span></div>
       ${text ? `<div class="entry-text">“${esc(text)}”</div>` : ""}
-      ${canEnable ? `<div class="entry-sub"><button class="link-btn" data-action="ask-enable-auto" data-type="${esc(mt)}">enable auto for ${esc(U.typeLabel(mt).toLowerCase())}</button></div>` : ""}
+      ${canEnable ? `<div class="entry-sub"><button class="link-btn" data-action="ask-enable-auto" data-type="${esc(mt)}">Turn on auto for ${esc(U.typeLabel(mt).toLowerCase())}</button></div>` : ""}
     </div>`;
   }
 
@@ -132,38 +175,67 @@
     const dry = (s.audit?.dryRun || []).slice(0, 20);
     const done = (s.audit?.executed || []).slice(0, 20);
     return `
-      <div class="section-title">Needs you${approvals.length ? ` (${approvals.length})` : ""}</div>
-      ${approvals.length ? approvals.map((a) => approvalCard(a, ui)).join("") : `<div class="muted">Nothing to approve.</div>`}
-      <div class="section-title">Would have done (dry-run)</div>
-      ${dry.length ? dry.map((e) => auditEntry(e, { shortcut: true, modes: s.guard?.modes })).join("") : `<div class="muted">No dry-run actions yet.</div>`}
-      <div class="section-title">Recent activity</div>
-      ${done.length ? done.map((e) => auditEntry(e)).join("") : `<div class="muted">Haggle hasn't sent anything yet.</div>`}`;
+      <h2 class="section-title">Waiting for you${approvals.length ? ` <span class="num muted">${approvals.length}</span>` : ""}</h2>
+      ${approvals.length ? approvals.map((a) => approvalCard(a, s, ui)).join("") : `<div class="empty">Nothing waiting. Openers that need your OK will appear here.</div>`}
+      <h2 class="section-title">Would have sent (dry run)</h2>
+      ${dry.length ? dry.map((e) => auditEntry(e, { shortcut: true, modes: s.guard?.modes })).join("") : `<div class="empty">Nothing yet. In dry run, what Haggle would have sent appears here.</div>`}
+      <h2 class="section-title">Recent activity</h2>
+      ${done.length ? done.map((e) => auditEntry(e)).join("") : `<div class="empty">Haggle hasn't sent anything yet. Sent messages will appear here.</div>`}`;
   };
 
   // ── Leads ──────────────────────────────────────────────────────────────────
 
-  const STATE_TONE = { sent: "blue", replied: "accent", awaiting_approval: "accent", skipped: "grey", discarded: "grey", enriched: "amber", scheduled: "amber", drafted: "amber", detected: "amber" };
+  const LEAD_FILTERS = [
+    ["all", "All", () => true],
+    ["waiting", "Waiting", (l) => l.state === "awaiting_approval"],
+    ["scheduled", "Scheduled", (l) => ["detected", "enriched", "scheduled", "drafted"].includes(l.state)],
+    ["sent", "Sent", (l) => l.state === "sent" || l.state === "replied"],
+    ["skipped", "Skipped", (l) => l.state === "skipped" || l.state === "discarded"],
+  ];
+  const STATE_WORDS = { detected: "New", enriched: "Getting ready", scheduled: "Scheduled", drafted: "Drafted" };
 
-  V.leads = function (s) {
+  function leadStatus(l, now = Date.now()) {
+    if (l.state === "awaiting_approval") return ["teal", "Waiting for you"];
+    if (l.state === "sent" && l.dryRun) return ["grey", "Dry run, not sent"];
+    if (l.state === "sent") return ["green", l.sentAt ? `Sent ${U.ago(l.sentAt, now)}` : "Sent"];
+    if (l.state === "replied") return ["green", "Buyer replied"];
+    if (l.state === "skipped") return ["grey", l.reason ? `Skipped, ${U.words(l.reason)}` : "Skipped"];
+    if (l.state === "discarded") return ["grey", "Discarded"];
+    if (l.sendAt) return ["amber", l.sendAt > now ? `Sends in ${U.span(l.sendAt - now)}` : "Sending soon"];
+    return ["amber", STATE_WORDS[l.state] || U.words(l.state)];
+  }
+
+  V.leads = function (s, ui = {}) {
     const leads = s.leads || [];
-    if (!leads.length) return `<div class="placeholder">No leads yet. New favourites show up here after the next poll.</div>`;
-    return leads.map((l) => {
-      const label = l.state === "sent" && l.dryRun ? "dry-run" : l.state.replace(/_/g, " ");
-      const reason = l.reason ? `${l.state === "skipped" ? "skipped" : l.state}: ${l.reason}` : l.waitReason && l.sendAt ? `waiting (${l.waitReason}) · sends ${U.until(l.sendAt)}` : l.sendAt && !["sent", "skipped", "discarded"].includes(l.state) ? `sends ${U.until(l.sendAt)}` : "";
+    if (!leads.length) return `<div class="placeholder">No leads yet. New favourites appear here after the next check.</div>`;
+    const cur = LEAD_FILTERS.find(([id]) => id === ui.leadFilter) || LEAD_FILTERS[0];
+    const chips = `<div class="filter-chips" role="group" aria-label="Filter leads">${LEAD_FILTERS.map(([id, label]) =>
+      `<button class="chip${cur[0] === id ? " active" : ""}" data-action="lead-filter" data-filter="${id}" aria-pressed="${cur[0] === id}">${label}</button>`).join("")}</div>`;
+    const shown = leads.filter(cur[2]);
+    const rows = shown.map((l) => {
+      const [tone, status] = leadStatus(l);
       const fb = l.buyer?.feedbackCount;
-      return `<div class="lead-row" data-lead="${esc(l.id)}" data-state="${esc(l.state)}">
-        <span class="lead-title">${esc(l.item?.title || l.titleHint || `item ${l.itemId}`)}</span>${U.pill(label, l.dryRun ? "grey" : STATE_TONE[l.state])}
-        <span class="lead-meta">${l.item?.price ? esc(U.money(l.item.price)) : "£?"} · @${esc(l.buyer?.login || l.buyerId)} · ${fb == null ? "no feedback data" : `${fb} feedback`}</span>
-        <span class="lead-meta">${esc(U.timeAgo(l.createdAt))}</span>
-        ${reason ? `<span class="lead-reason">${esc(reason)}</span>` : ""}
+      const who = [esc(l.buyer?.login || l.buyerId), fb == null ? "" : fb === 0 ? "no reviews" : `${fb} ${fb === 1 ? "review" : "reviews"}`].filter(Boolean).join(" · ");
+      const wait = l.waitReason && !["sent", "skipped", "discarded", "awaiting_approval"].includes(l.state) ? `<div class="item-sub">Waiting: ${esc(U.words(l.waitReason))}</div>` : "";
+      return `<div class="lead-row" data-lead="${esc(l.id)}" data-state="${esc(l.state)}">${thumb(l.item?.photo)}
+        <div class="item-main">
+          <div class="item-line"><span class="item-title">${esc(l.item?.title || l.titleHint || `Item ${l.itemId}`)}</span>${l.item?.price ? `<span class="item-price num">${esc(U.money(l.item.price))}</span>` : ""}</div>
+          <div class="item-line sub"><span class="item-sub">${who}</span><span class="lead-status ${tone}"><span class="dot"></span>${esc(status)}</span></div>
+          ${wait}
+        </div>
       </div>`;
     }).join("");
+    return chips + (rows || `<div class="empty">No leads in this list.</div>`);
   };
 
-  V.inbox = () => `<div class="placeholder">Inbox is coming next (H1-04): buyer replies, drafts and offers in one place.</div>`;
-  V.pricing = () => `<div class="placeholder">Pricing is coming in Phase 2: price-drop plans and comparables.</div>`;
+  V.inbox = () => `<div class="placeholder">Inbox is coming next. Buyer replies, drafts and offers will appear here in one place.</div>`;
+  V.pricing = () => `<div class="placeholder">Pricing is coming in Phase 2. Price-drop plans and comparable listings will appear here.</div>`;
 
   // ── Settings ───────────────────────────────────────────────────────────────
+
+  const MODES = [["off", "Off"], ["dry_run", "Dry run"], ["approve", "Approve"], ["auto", "Auto"]];
+  const sw = (attrs, checked, label) =>
+    `<label class="switch-row"><span>${label}</span><span class="switch"><input type="checkbox" ${attrs}${checked ? " checked" : ""}><span class="switch-track"><span class="switch-thumb"></span></span></span></label>`;
 
   V.settings = function (s, ui) {
     const st = s.settings || {};
@@ -173,42 +245,51 @@
     const modes = g.modes || {};
     const q = g.quietHours || s.defaults?.quietHours || { enabled: true, start: "23:00", end: "08:00" };
     const discount = 100 - (st.globalFloorPct || 75);
-    const modeOpts = (cur) => ["off", "dry_run", "approve", "auto"].map((m) => `<option value="${m}"${cur === m ? " selected" : ""}>${m.replace("_", "-")}</option>`).join("");
+    const modeRow = ([t, label]) => {
+      const cur = modes[t] || "dry_run";
+      const id = `mode-${t.replace(/\W/g, "-")}`;
+      return `<div class="mode-row"><label class="settings-label" for="${id}">${esc(label)}</label>
+        <div class="segmented seg-4">
+          <select id="${id}" class="visually-hidden" data-mode-type="${t}">${MODES.map(([m, l]) => `<option value="${m}"${cur === m ? " selected" : ""}>${l}</option>`).join("")}</select>
+          ${MODES.map(([m, l]) => `<button type="button" class="seg${cur === m ? " active" : ""}" data-action="set-mode" data-type="${t}" data-mode="${m}" tabindex="-1" aria-hidden="true">${l}</button>`).join("")}
+        </div></div>`;
+    };
     return `
-      <div class="settings-section">
-        <div class="section-title">Haggle</div>
-        <label class="quiet-row"><input type="checkbox" data-setting="enabled"${st.enabled ? " checked" : ""}> Agent on (poll for new favourites)</label>
-        <div class="settings-label">API key ${st.apiKeySet ? `<span class="muted">(set, ends …${esc(st.apiKeyTail || "")})</span>` : `<span class="muted">(not set)</span>`}</div>
-        <input class="settings-input" type="password" data-setting="apiKey" placeholder="paste a new key to replace it" autocomplete="off">
-        <div class="settings-label">Max discount: <span data-floor-display>${discount}% off</span> (floor ${100 - discount}%)</div>
-        <input class="settings-range" type="range" min="0" max="50" step="1" value="${discount}" data-setting="maxDiscount">
-        <div class="settings-label">Persona (how you write)</div>
-        <textarea class="settings-textarea" data-setting="persona" maxlength="500" placeholder="e.g. friendly, short, uses first names">${esc(st.persona || "")}</textarea>
-        <button class="save-settings-btn" data-action="save-settings">Save</button>
-        <div class="form-msg" data-msg="settings">${esc(ui.flash?.settings || "")}</div>
-      </div>
-      <div class="settings-section">
-        <div class="section-title">What Haggle may do</div>
-        ${U.TYPES.map(([t, label]) => `<div class="mode-row"><span>${esc(label)}</span><select data-mode-type="${t}">${modeOpts(modes[t])}</select></div>`).join("")}
-        <div class="settings-hint">dry-run logs what it would do · approve asks you first · auto acts within the limits below.</div>
-      </div>
-      <div class="settings-section">
-        <div class="section-title">Quiet hours</div>
-        <div class="quiet-row"><label><input type="checkbox" data-quiet="enabled"${q.enabled !== false ? " checked" : ""}> on</label>
-          <input type="time" data-quiet="start" value="${esc(q.start)}"> to <input type="time" data-quiet="end" value="${esc(q.end)}"></div>
-        <button class="save-settings-btn" data-action="save-quiet">Save quiet hours</button>
-        <div class="form-msg" data-msg="quiet">${esc(ui.flash?.quiet || "")}</div>
-      </div>
-      <div class="settings-section">
-        <div class="section-title">Limits (can only be lowered)</div>
-        <div class="budget-row"><span></span><span class="muted">per hour</span><span class="muted">per day</span></div>
+      <section class="settings-section">
+        <h2 class="section-title">Haggle</h2>
+        ${sw('data-setting="enabled"', st.enabled, "On: check for new favourites")}
+        <label class="settings-label" for="haggle-api-key">API key <span class="muted">${st.apiKeySet ? `(set, ends …${esc(st.apiKeyTail || "")})` : "(not set)"}</span></label>
+        <input id="haggle-api-key" class="settings-input" type="password" data-setting="apiKey" placeholder="Paste a new key to replace it" autocomplete="off">
+        <label class="settings-label row" for="haggle-max-discount"><span>Max discount</span><span class="accent num"><span data-floor-display>${discount}% off</span></span></label>
+        <input id="haggle-max-discount" class="settings-range" type="range" min="0" max="50" step="1" value="${discount}" data-setting="maxDiscount">
+        <label class="settings-label" for="haggle-persona">Persona (how you write)</label>
+        <textarea id="haggle-persona" class="settings-textarea" data-setting="persona" maxlength="500" placeholder="e.g. friendly, short, uses first names">${esc(st.persona || "")}</textarea>
+        <button class="btn btn-primary" data-action="save-settings">Save</button>
+        <div class="form-msg" data-msg="settings" role="status">${esc(ui.flash?.settings || "")}</div>
+      </section>
+      <section class="settings-section">
+        <h2 class="section-title">What Haggle may do</h2>
+        ${U.TYPES.map(modeRow).join("")}
+        <p class="settings-hint">Dry run logs what it would do. Approve asks you first. Auto acts within the limits below.</p>
+      </section>
+      <section class="settings-section">
+        <h2 class="section-title">Quiet hours</h2>
+        ${sw('data-quiet="enabled"', q.enabled !== false, "Nothing goes out during quiet hours")}
+        <div class="time-row"><input class="settings-input" type="time" data-quiet="start" value="${esc(q.start)}" aria-label="Quiet hours start"><span class="muted">to</span><input class="settings-input" type="time" data-quiet="end" value="${esc(q.end)}" aria-label="Quiet hours end"></div>
+        <button class="btn btn-primary" data-action="save-quiet">Save quiet hours</button>
+        <div class="form-msg" data-msg="quiet" role="status">${esc(ui.flash?.quiet || "")}</div>
+      </section>
+      <section class="settings-section">
+        <h2 class="section-title">Limits</h2>
+        <p class="settings-hint">You can only lower these.</p>
+        <div class="budget-row head"><span></span><span>Per hour</span><span>Per day</span></div>
         ${U.BUCKETS.filter((b) => defaults[b]).map((b) => `
-          <div class="budget-row"><span>${b}</span>
-            <input type="number" min="0" max="${defaults[b].perHour}" value="${budgets[b]?.perHour ?? defaults[b].perHour}" data-budget="${b}" data-field="perHour">
-            <input type="number" min="0" max="${defaults[b].perDay}" value="${budgets[b]?.perDay ?? defaults[b].perDay}" data-budget="${b}" data-field="perDay"></div>`).join("")}
-        <button class="save-settings-btn" data-action="save-budgets">Save limits</button>
-        <div class="form-msg" data-msg="budgets">${esc(ui.flash?.budgets || "")}</div>
-      </div>`;
+          <div class="budget-row"><span>${b[0].toUpperCase() + b.slice(1)}</span>
+            <input class="settings-input num" type="number" min="0" max="${defaults[b].perHour}" value="${budgets[b]?.perHour ?? defaults[b].perHour}" data-budget="${b}" data-field="perHour" aria-label="${b} per hour">
+            <input class="settings-input num" type="number" min="0" max="${defaults[b].perDay}" value="${budgets[b]?.perDay ?? defaults[b].perDay}" data-budget="${b}" data-field="perDay" aria-label="${b} per day"></div>`).join("")}
+        <button class="btn btn-primary" data-action="save-budgets">Save limits</button>
+        <div class="form-msg" data-msg="budgets" role="status">${esc(ui.flash?.budgets || "")}</div>
+      </section>`;
   };
 
   // ── Confirm dialog (rendered in the sidebar, never window.confirm) ─────────
@@ -218,18 +299,18 @@
     if (!c) return "";
     let body = "";
     if (c.kind === "reset-breaker") {
-      body = `<h3>Reset the circuit breaker?</h3>
-        <p>Vinted pushed back (${esc(s.guard?.breaker?.reason || "unknown")}). Before resuming, open Vinted and check your account: no warning banners, you can still message and list.</p>`;
+      body = `<h3 id="haggle-confirm-title">Reset the circuit breaker?</h3>
+        <p>Vinted pushed back (${esc(s.guard?.breaker?.reason || "unknown")}). Before resuming, open Vinted and check your account: no warning banners, and you can still message and list.</p>`;
     } else if (c.kind === "enable-auto") {
       const b = (s.guard?.budgets || {})[{ "message.unsolicited": "unsolicited", "conversation.open": "unsolicited", "message.reply": "reply", "offer.send": "offer", "offer.respond": "offer", "price.change": "price" }[c.actionType] || "housekeeping"];
-      body = `<h3>Let Haggle ${esc(U.typeLabel(c.actionType).toLowerCase())} automatically?</h3>
+      body = `<h3 id="haggle-confirm-title">Let Haggle handle ${esc(U.typeLabel(c.actionType).toLowerCase())} automatically?</h3>
         <p>It will act without asking, within these limits:</p>
         <ul>${b ? `<li>at most ${b.perHour}/hour and ${b.perDay}/day, ${Math.round((b.minGapMs || 0) / 60000)} min apart</li>` : ""}
           <li>never during quiet hours</li><li>only if you've used Vinted in the last 12 hours</li>
           <li>everything stops if Vinted pushes back</li></ul>`;
     }
-    return `<div class="confirm-backdrop"><div class="confirm" role="dialog">${body}
-      <div class="confirm-actions"><button class="btn-skip" data-action="confirm-no">Cancel</button><button class="btn-send" data-action="confirm-yes">${c.kind === "reset-breaker" ? "Reset" : "Enable auto"}</button></div>
+    return `<div class="confirm-backdrop"><div class="confirm" role="dialog" aria-modal="true" aria-labelledby="haggle-confirm-title">${body}
+      <div class="confirm-actions"><button class="btn btn-outline" data-action="confirm-no">Cancel</button><button class="btn btn-primary" data-action="confirm-yes">${c.kind === "reset-breaker" ? "Reset" : "Turn on auto"}</button></div>
     </div></div>`;
   };
 

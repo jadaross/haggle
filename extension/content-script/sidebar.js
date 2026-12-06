@@ -17,7 +17,7 @@
   const V = H.views;
 
   let state = {};
-  const ui = { open: false, tab: "today", editing: {}, drafts: {}, errors: {}, flash: {}, confirm: null };
+  const ui = { open: false, tab: "today", leadFilter: "all", editing: {}, drafts: {}, errors: {}, flash: {}, confirm: null };
 
   const send = (msg) =>
     new Promise((resolve) => {
@@ -37,7 +37,7 @@
     const link = document.createElement("link");
     link.id = "haggle-fonts-link";
     link.rel = "stylesheet";
-    link.href = "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:wght@400;500;600&display=swap";
+    link.href = "https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap";
     document.head.appendChild(link);
   }
   const host = document.createElement("div");
@@ -97,6 +97,8 @@
       delete ui.editing[id]; delete ui.drafts[id]; delete ui.errors[id];
       await load();
     },
+    "set-mode": (el) => chooseMode(el.dataset.type, el.dataset.mode),
+    "lead-filter": (el) => { ui.leadFilter = el.dataset.filter || "all"; render(); },
     "kill-switch": async (el) => { await send({ type: "SET_KILL_SWITCH", on: el.dataset.on === "true" }); await load(); },
     "ask-reset-breaker": () => { ui.confirm = { kind: "reset-breaker" }; render(); },
     "ask-enable-auto": (el) => { ui.confirm = { kind: "enable-auto", actionType: el.dataset.type }; render(); },
@@ -163,16 +165,19 @@
     e.stopPropagation();
     actions[el.dataset.action](el);
   });
+  /** One path for the mode select and its segmented buttons: auto always asks first. */
+  function chooseMode(actionType, mode) {
+    if (mode === "auto") {
+      const sel = q(`select[data-mode-type=${JSON.stringify(actionType)}]`);
+      if (sel) sel.value = state.guard?.modes?.[actionType] || "dry_run";
+      ui.confirm = { kind: "enable-auto", actionType };
+      render();
+    } else send({ type: "SET_MODE", actionType, mode }).then(load);
+  }
+
   root.addEventListener("change", (e) => {
     const sel = e.target.closest("select[data-mode-type]");
-    if (sel) {
-      const actionType = sel.dataset.modeType;
-      if (sel.value === "auto") {
-        sel.value = state.guard?.modes?.[actionType] || "dry_run";
-        ui.confirm = { kind: "enable-auto", actionType };
-        render();
-      } else send({ type: "SET_MODE", actionType, mode: sel.value }).then(load);
-    }
+    if (sel) chooseMode(sel.dataset.modeType, sel.value);
   });
   root.addEventListener("input", (e) => {
     if (e.target.matches?.('[data-setting="maxDiscount"]')) {

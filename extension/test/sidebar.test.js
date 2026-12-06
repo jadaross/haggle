@@ -101,9 +101,9 @@ describe("sidebar shell", () => {
     expect(tabs).toEqual(["Today", "Leads", "Inbox", "Pricing", "Settings"]);
 
     const today = m.shadow.querySelector(".tab-content").textContent;
-    expect(today).toContain("Needs you (1)");
+    expect(today).toContain("Waiting for you");
     expect(today).toContain("Hi! Could do £9?");
-    expect(today).toContain("Would have done (dry-run)");
+    expect(today).toContain("Would have sent (dry run)");
     expect(today).toContain("Hey, still available!");
     expect(today).toContain("Opener to buyer_c about Scarf");
     expect(m.shadow.querySelector(".below-floor-banner").textContent).toContain("£9.60");
@@ -111,10 +111,10 @@ describe("sidebar shell", () => {
     await m.click('[data-tab="leads"]');
     const rows = [...m.shadow.querySelectorAll(".lead-row")];
     expect(rows.map((r) => r.dataset.state)).toEqual(["awaiting_approval", "skipped", "sent"]);
-    expect(rows[1].textContent).toContain("skipped: you_spoke_last");
+    expect(rows[1].textContent).toContain("Skipped, you spoke last");
     expect(rows[0].textContent).toContain("£12");
-    expect(rows[0].textContent).toContain("17 feedback");
-    expect(rows[2].textContent).toContain("dry-run");
+    expect(rows[0].textContent).toContain("17 reviews");
+    expect(rows[2].textContent).toContain("Dry run");
 
     await m.click('[data-tab="inbox"]');
     expect(m.shadow.querySelector(".placeholder").textContent).toMatch(/Inbox/);
@@ -156,7 +156,7 @@ describe("sidebar shell", () => {
     const calm = mount();
     await openSidebar(calm);
     const s2 = calm.shadow.querySelector(".safety").textContent;
-    expect(s2).toMatch(/kill switch off/);
+    expect(s2).toMatch(/kill switch off/i);
     expect(s2).toMatch(/breaker closed/);
     expect(s2).toMatch(/you're active/);
     expect(calm.shadow.querySelector(".banner")).toBeNull();
@@ -220,10 +220,30 @@ describe("sidebar shell", () => {
   it("re-renders on STATE_UPDATED (e.g. the popup's kill switch)", async () => {
     const m = mount();
     await openSidebar(m);
-    expect(m.shadow.querySelector(".safety").textContent).toMatch(/kill switch off/);
+    expect(m.shadow.querySelector(".safety").textContent).toMatch(/kill switch off/i);
     const s = snapshot({ guard: { killSwitch: true } });
     m.listeners.forEach((fn) => fn({ type: "STATE_UPDATED", data: s }));
     expect(m.shadow.querySelector(".safety").textContent).toMatch(/Kill switch on/);
+  });
+
+  it("the segmented mode buttons drive the same path as the select (auto still asks)", async () => {
+    const m = mount();
+    await openSidebar(m);
+    await m.click('[data-tab="settings"]');
+    await m.click('.seg[data-type="offer.send"][data-mode="approve"]');
+    expect(m.sent.find((x) => x.type === "SET_MODE")).toEqual({ type: "SET_MODE", actionType: "offer.send", mode: "approve" });
+    await m.click('.seg[data-type="price.change"][data-mode="auto"]');
+    expect(m.shadow.querySelector(".confirm")).toBeTruthy();
+    expect(m.sent.filter((x) => x.type === "SET_MODE")).toHaveLength(1);
+  });
+
+  it("lead filter chips narrow the list client-side", async () => {
+    const m = mount();
+    await openSidebar(m);
+    await m.click('[data-tab="leads"]');
+    await m.click('[data-action="lead-filter"][data-filter="skipped"]');
+    expect([...m.shadow.querySelectorAll(".lead-row")].map((r) => r.dataset.state)).toEqual(["skipped"]);
+    expect(m.sent.filter((x) => x.type !== "GET_STATE")).toEqual([]);
   });
 
   it("choosing auto in a mode selector asks for confirmation instead of switching", async () => {

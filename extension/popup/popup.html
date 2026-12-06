@@ -6,106 +6,103 @@
   <title>Haggle</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
 
-  <header>
-    <div class="header-left">
-      <div class="h-icon">
-        <span class="h-char">h</span>
-        <div class="h-bar"></div>
+  <header id="header">
+    <div class="header-row">
+      <div class="header-left">
+        <svg class="mark" width="28" height="28" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+          <path class="mark-a" d="M6 10L21 24L6 38Z" stroke-width="4" stroke-linejoin="round" />
+          <path class="mark-b" d="M42 10L27 24L42 38Z" stroke-width="4" stroke-linejoin="round" />
+        </svg>
+        <span class="wordmark">Haggle</span>
       </div>
-      <span class="wordmark">haggle</span>
+      <label class="switch" title="Turn Haggle on or off">
+        <input type="checkbox" id="enabled-toggle" aria-label="Haggle on" />
+        <span class="switch-track"><span class="switch-thumb"></span></span>
+      </label>
     </div>
-    <label class="toggle">
-      <input type="checkbox" id="enabled-toggle" />
-      <span class="toggle-track">
-        <span class="toggle-thumb"></span>
-      </span>
-    </label>
+    <p class="status-line" id="status-line" role="status"><span class="status-dot" aria-hidden="true"></span><span id="status-text">Off.</span></p>
   </header>
 
-  <section class="kill-section" id="kill-section">
-    <div class="kill-text">
-      <span class="kill-title">Kill switch</span>
-      <span class="kill-desc" id="kill-desc">Off: Haggle can act within its limits.</span>
+  <main>
+    <div id="breaker-banner" class="breaker-banner hidden" role="alert">
+      <div class="breaker-title">Vinted pushed back</div>
+      <div class="breaker-detail" id="breaker-detail"></div>
+      <p class="breaker-check">Before resuming, open Vinted and check there are no warnings on your account and you can still message and list.</p>
+      <button type="button" class="btn-dark" id="breaker-reset">I've checked, resume</button>
     </div>
-    <label class="toggle toggle-danger">
-      <input type="checkbox" id="kill-toggle" />
-      <span class="toggle-track"><span class="toggle-thumb"></span></span>
-    </label>
-  </section>
 
-  <div id="breaker-banner" class="breaker-banner hidden" role="alert">
-    <div class="breaker-title">Automation paused</div>
-    <div class="breaker-detail" id="breaker-detail"></div>
-    <button type="button" class="breaker-reset" id="breaker-reset">Reset (I checked my account)</button>
-  </div>
-
-  <div id="pending-banner" class="pending-banner hidden">
-    <span class="pending-dot"></span>
-    <span id="pending-banner-text" class="pending-text"></span>
-    <a href="#" class="pending-link" id="pending-link">review →</a>
-  </div>
-
-  <section class="mode-section">
-    <div class="section-label">OPENERS TO FAVOURITERS</div>
-    <div class="mode-options">
-      <label class="mode-option" data-mode="dry_run">
-        <input type="radio" name="mode" value="dry_run" class="mode-radio-input" />
-        <div class="mode-radio-dot"></div>
-        <div class="mode-text">
-          <span class="mode-label">Dry-run</span>
-          <span class="mode-desc">Drafts and logs what it would send. Nothing leaves.</span>
-        </div>
-      </label>
-      <label class="mode-option" data-mode="approve">
-        <input type="radio" name="mode" value="approve" class="mode-radio-input" />
-        <div class="mode-radio-dot"></div>
-        <div class="mode-text">
-          <span class="mode-label">Approve each</span>
-          <span class="mode-desc">Every opener waits for you in the sidebar.</span>
-        </div>
-      </label>
-      <label class="mode-option" data-mode="auto">
-        <input type="radio" name="mode" value="auto" class="mode-radio-input" />
-        <div class="mode-radio-dot"></div>
-        <div class="mode-text">
-          <span class="mode-label">Auto</span>
-          <span class="mode-desc">Sends within your limits; asks before going below your floor.</span>
-        </div>
-      </label>
+    <div id="pending-banner" class="pending-banner hidden">
+      <a href="#" class="pending-link" id="pending-link">
+        <span class="pending-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z" /></svg>
+        </span>
+        <span class="pending-text"><span id="pending-banner-text"></span></span>
+        <span class="pending-cta">Review</span>
+      </a>
     </div>
-  </section>
 
-  <section class="floor-section" id="floor-section">
-    <div class="floor-header">
-      <div>
-        <div class="floor-title">Max discount</div>
-        <div class="floor-hint">How much you'll come down to close a sale</div>
+    <section class="mode-section">
+      <h2 class="section-title" id="mode-heading">How openers go out</h2>
+      <div class="segmented" role="radiogroup" aria-labelledby="mode-heading">
+        <label class="mode-option" data-mode="dry_run">
+          <input type="radio" name="mode" value="dry_run" class="visually-hidden" />
+          <span>Dry run</span>
+        </label>
+        <label class="mode-option" data-mode="approve">
+          <input type="radio" name="mode" value="approve" class="visually-hidden" />
+          <span>Approve</span>
+        </label>
+        <label class="mode-option" data-mode="auto">
+          <input type="radio" name="mode" value="auto" class="visually-hidden" />
+          <span>Auto</span>
+        </label>
       </div>
-      <span id="floor-value" class="floor-value">25% off</span>
-    </div>
-    <input type="range" id="floor-pct" min="0" max="50" step="5" value="25" />
-    <div class="range-sub-labels">
-      <span>0% strict</span>
-      <span>50% flexible</span>
-    </div>
-    <div id="floor-example" class="floor-example">On a £50 listing, accept down to £37.50</div>
-  </section>
+      <p class="mode-desc" id="mode-desc"></p>
+    </section>
 
-  <section class="stats-strip">
-    <div class="stat">
-      <span id="stat-sent" class="stat-val">—</span>
-      <span class="stat-lbl">SENT TODAY</span>
-    </div>
-    <div class="stat">
-      <span id="stat-negotiating" class="stat-val">—</span>
-      <span class="stat-lbl">IN QUEUE</span>
-    </div>
-  </section>
+    <section class="floor-section" id="floor-section">
+      <div class="section-row">
+        <h2 class="section-title"><label for="floor-pct">Lowest price you'll accept</label></h2>
+        <span id="floor-value" class="floor-value num">25% off</span>
+      </div>
+      <div class="swing-tag" aria-live="polite">
+        <div class="tag-left">
+          <span class="tag-caption">On a £50 listing</span>
+          <s class="tag-was num">£50.00</s>
+        </div>
+        <span id="floor-example" class="tag-price num">£37.50</span>
+      </div>
+      <input type="range" id="floor-pct" min="0" max="50" step="5" value="25" />
+      <div class="range-labels">
+        <span>Hold firm</span>
+        <span>Flexible</span>
+      </div>
+    </section>
+
+    <section class="today-section">
+      <div class="section-row">
+        <h2 class="section-title">Today</h2>
+        <span class="muted num"><span id="stat-sent">—</span> sent</span>
+      </div>
+      <div class="meter hidden" id="sent-meter" role="meter" aria-label="Openers sent today" aria-valuemin="0">
+        <span class="meter-fill" id="sent-meter-fill"></span>
+      </div>
+      <p class="muted small num"><span id="stat-negotiating">—</span> <span id="queue-label">in the queue</span></p>
+    </section>
+  </main>
+
+  <footer class="kill-section" id="kill-section">
+    <label class="kill-btn">
+      <input type="checkbox" id="kill-toggle" class="visually-hidden" />
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" /><rect x="9" y="9" width="6" height="6" rx="1" /></svg>
+      <span id="kill-label">Stop everything</span>
+    </label>
+  </footer>
 
   <script type="module" src="popup.js"></script>
 </body>
