@@ -71,3 +71,53 @@ async def test_messages_append_dedups_and_skips_system(client, api_key, db):
         ("m-0105", "in", "offer", 1000),
     ]
     assert rows[0].sent_at is not None
+
+
+async def test_append_completes_a_haggle_draft(client, api_key, db, fake_claude):
+    """H1-04: the guard sent Haggle's draft (edited); the draft row becomes the sent message."""
+    from tests.evals.cases import request_for
+
+    fake_claude.structured_queue = [
+        {"intent": "availability", "sub_intents": [], "missing_facts": [], "confidence": 0.9},
+        {"reply_text": "Yes, still available"},
+    ]
+    body = request_for({"message": "still available?", "context": {}})
+    for m in body["messages"]:
+        m["conversationId"] = CID
+    draft_id = (await client.post(f"/v2/conversations/{CID}/next-action", headers=H, json=body)).json()["draft_id"]
+    sent = msg("m-0300", role="seller", text="Yes, still available! Posting tomorrow")
+    r = await client.post("/v2/messages/append", headers=H, json={"messages": [sent], "generated_by": "haggle", "edited": True, "draft_id": draft_id})
+    assert r.json() == {"received": 1, "appended": 1}
+    rows = (await db.execute(select(MessageLog).where(MessageLog.api_key_hash == KEY_HASH))).scalars().all()
+    assert len(rows) == 1
+    row = rows[0]
+    assert (str(row.id), row.vinted_message_id, row.generated_by, row.edited, row.prompt_version, row.text) == (
+        draft_id, "m-0300", "haggle", True, "v1_reply", "Yes, still available! Posting tomorrow"
+    )
+    assert row.sent_at is not None
+    # the inbox watcher later appends the same message as human: ignored
+    await client.post("/v2/messages/append", headers=H, json={"messages": [sent]})
+    assert len((await db.execute(select(MessageLog))).scalars().all()) == 1
+
+
+async def test_append_draft_after_watcher_stored_it(client, api_key, db, fake_claude):
+    from tests.evals.cases import request_for
+
+    fake_claude.structured_queue = [
+        {"intent": "availability", "sub_intents": [], "missing_facts": [], "confidence": 0.9},
+        {"reply_text": "Yes, still available"},
+    ]
+    body = request_for({"message": "still available?", "context": {}})
+    draft_id = (await client.post(f"/v2/conversations/{CID}/next-action", headers=H, json=body)).json()["draft_id"]
+    sent = msg("m-0301", role="seller", text="Yes, still available")
+    await client.post("/v2/messages/append", headers=H, json={"messages": [sent]})  # watcher first
+    await client.post("/v2/messages/append", headers=H, json={"messages": [sent], "generated_by": "haggle", "draft_id": draft_id})
+    rows = (await db.execute(select(MessageLog))).scalars().all()
+    assert [(r.vinted_message_id, r.generated_by, r.edited, r.prompt_version) for r in rows] == [("m-0301", "haggle", False, "v1_reply")]
+
+
+async def test_append_haggle_without_draft(client, api_key, db):
+    r = await client.post("/v2/messages/append", headers=H, json={"messages": [msg("m-0400"), msg("m-0401", role="seller", text="hi")], "generated_by": "haggle"})
+    assert r.json()["appended"] == 2
+    rows = {r.vinted_message_id: r.generated_by for r in (await db.execute(select(MessageLog))).scalars()}
+    assert rows == {"m-0400": "human", "m-0401": "haggle"}

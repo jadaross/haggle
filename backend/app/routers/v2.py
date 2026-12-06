@@ -101,7 +101,9 @@ async def conversations_upsert(
 @router.post("/messages/append", response_model=AppendResponse, responses=_ERR)
 async def messages_append(body: AppendMessagesRequest, key: ApiKey = Depends(current_key), db: AsyncSession = Depends(get_db)):
     """Append buyer/seller text and offer messages (H1-01). System messages and repeats are skipped."""
-    n = await inbox.append_messages(db, key.key_hash, body.messages)
+    n = await inbox.append_messages(
+        db, key.key_hash, body.messages, generated_by=body.generated_by, edited=body.edited, draft_id=body.draft_id
+    )
     await db.commit()
     return {"received": len(body.messages), "appended": n}
 

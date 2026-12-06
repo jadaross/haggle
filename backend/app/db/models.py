@@ -203,6 +203,7 @@ class MessageLog(Base):
     generated_by: Mapped[str] = mapped_column(Text, nullable=False, default="human")  # human / haggle
     prompt_version: Mapped[str | None] = mapped_column(Text)
     vinted_message_id: Mapped[str | None] = mapped_column(Text)  # unique per (key, conversation) when set
+    edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)  # 0006: seller changed Haggle's draft
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 

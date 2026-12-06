@@ -72,6 +72,11 @@ class MsgOffer(_Wire):
     price: float = Field(..., ge=0, le=100000)
     currency: str = Field(..., max_length=8)
     original_price: float | None = Field(default=None, ge=0, le=100000)
+    # H1-05: buyer offer requests carry an id and a numeric status (10 pending, 20 accepted, 30 declined);
+    # `current` is false once a newer offer replaced it.
+    offer_request_id: str | None = Field(default=None, max_length=32)
+    status: int | None = Field(default=None, ge=0, le=1000)
+    current: bool | None = None
 
 
 class Msg(_Wire):
@@ -175,6 +180,11 @@ class AppendMessagesRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     messages: list[Msg] = Field(..., max_length=500)
+    # H1-04: a reply Haggle drafted and the guard sent. Applies to the seller messages in this batch;
+    # with draft_id the stored next-action draft row is completed instead of adding a second row.
+    generated_by: Literal["human", "haggle"] = "human"
+    edited: bool = False
+    draft_id: str | None = Field(default=None, max_length=64)
 
 
 class AppendResponse(BaseModel):
