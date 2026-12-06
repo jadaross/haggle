@@ -173,7 +173,7 @@ describe("send:<leadId>", () => {
     await fireSend("n-1001");
     let l = await leads.getLead("n-1001");
     expect(l).toMatchObject({ state: "scheduled", tries: 1 });
-    expect(chrome._.alarms.get("send:n-1001").scheduledTime - Date.now()).toBeGreaterThanOrEqual(15 * MIN);
+    expect(chrome._.alarms.get("send:n-1001").scheduledTime - Date.now()).toBeGreaterThanOrEqual(14 * MIN); // 15 min backoff, minus the fake clock the test driver advanced
     await fireSend("n-1001");
     expect(await leads.getLead("n-1001")).toMatchObject({ state: "scheduled", tries: 2 });
     await fireSend("n-1001");
@@ -261,5 +261,53 @@ describe("floor maths (B7)", () => {
     expect(leads.belowFloor({ text: "£9.50?", intendedDiscountPct: null, price: 12, floorPct: 80 })).toBe(true);
     expect(leads.belowFloor({ text: "deal?", intendedDiscountPct: 25, price: 12, floorPct: 80 })).toBe(true);
     expect(leads.belowFloor({ text: "deal?", intendedDiscountPct: 20, price: 12, floorPct: 80 })).toBe(false);
+  });
+});
+
+describe("sidebar routes (H0-06)", () => {
+  const ask = (msg) => new Promise((res) => chrome.runtime.onMessage._emit(msg, {}, res));
+
+  it("GET_STATE returns the snapshot the sidebar renders", async () => {
+    await pollWithEmptyInbox();
+    await fireSend("n-1001");
+    const s = await drive(ask({ type: "GET_STATE" }));
+    expect(s.settings).toMatchObject({ enabled: true, apiKeySet: true, apiKeyTail: "test", globalFloorPct: 80 });
+    expect(JSON.stringify(s)).not.toContain("hgl_test");
+    expect(s.guard).toMatchObject({ killSwitch: false, breaker: { open: false } });
+    expect(s.audit.dryRun[0]).toMatchObject({ key: "opener:9000001:7000001", payload: { text: "Hi! Happy to do £11 if that helps." } });
+    expect(s.leads).toHaveLength(5);
+    expect(s.defaults.budgets.unsolicited.perDay).toBe(15);
+  });
+
+  it("APPROVE / DISCARD behave like leads.approve / leads.discard", async () => {
+    await guard.setMode("message.unsolicited", "approve");
+    await pollWithEmptyInbox();
+    await fireSend("n-1001");
+    await fireSend("n-1002");
+    expect((await drive(ask({ type: "GET_STATE" }))).approvals.map((a) => a.id).sort()).toEqual(["n-1001", "n-1002"]);
+    await guard.setMode("message.unsolicited", "dry_run");
+    expect(await drive(ask({ type: "APPROVE", id: "n-1001", text: "edited" }))).toEqual({ ok: true, dryRun: true });
+    expect(await leads.getLead("n-1001")).toMatchObject({ state: "sent", sentText: "edited", dryRun: true });
+    expect(await drive(ask({ type: "DISCARD", id: "n-1002" }))).toEqual({ ok: true });
+    expect(await leads.getLead("n-1002")).toMatchObject({ state: "discarded" });
+    expect(await guard.getApprovalQueue()).toEqual([]);
+  });
+
+  it("SET_BUDGETS can only lower the defaults", async () => {
+    await drive(ask({ type: "SET_BUDGETS", overrides: { unsolicited: { perHour: 99, perDay: 5 }, bogus: { perDay: 1 } } }));
+    const { budgetOverrides } = await chrome.storage.sync.get("budgetOverrides");
+    expect(budgetOverrides).toEqual({ unsolicited: { perHour: 3, perDay: 5 } });
+    expect((await guard.getStatus()).budgets.unsolicited).toMatchObject({ perHour: 3, perDay: 5 });
+  });
+
+  it("kill switch / reset breaker / modes via typed messages", async () => {
+    await drive(ask({ type: "SET_KILL_SWITCH", on: true }));
+    expect((await guard.getStatus()).killSwitch).toBe(true);
+    await drive(ask({ type: "SET_KILL_SWITCH", on: false }));
+    await guard.tripBreaker("test");
+    await drive(ask({ type: "RESET_BREAKER" }));
+    expect(await guard.automationPaused()).toBeNull();
+    await drive(ask({ type: "SET_MODE", actionType: "message.reply", mode: "approve" }));
+    expect((await guard.getStatus()).modes["message.reply"]).toBe("approve");
   });
 });

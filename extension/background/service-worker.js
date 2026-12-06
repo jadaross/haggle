@@ -7,7 +7,7 @@
  *   send:<leadId>     one-shot      re-check → draft → guard.run (lib/leads.js)
  * Every Vinted write goes through lib/guard.js.
  */
-import { guard } from "../lib/guard.js";
+import { guard, DEFAULT_BUDGETS, DEFAULT_QUIET_HOURS } from "../lib/guard.js";
 import * as scheduler from "../lib/scheduler.js";
 import * as leads from "../lib/leads.js";
 import { vinted } from "../lib/vinted-client.js";
@@ -60,30 +60,36 @@ async function maybePoll() {
   return true;
 }
 
-// ── State for the sidebar (legacy shape until H0-06) ─────────────────────────
+// ── State snapshot for the sidebar (H0-06) ──────────────────────────────────
 
-const LIKE_STATUS = { detected: "queued", enriched: "pending", scheduled: "pending", drafted: "pending", awaiting_approval: "pending", sent: "sent", skipped: "skipped", discarded: "skipped" };
-
-async function getSidebarState() {
+async function getState() {
   const settings = await getSettings();
   const all = leads.sortedLeads(await leads.getLeads());
   const status = await guard.getStatus();
-  const pendingQueue = all
-    .filter((l) => l.state === "awaiting_approval" || (["enriched", "scheduled"].includes(l.state) && l.sendAt))
+  const queued = await guard.getApprovalQueue();
+  const approvals = all
+    .filter((l) => l.state === "awaiting_approval")
     .map((l) => ({
-      id: l.id, buyerHandle: l.buyer?.login || l.buyerId, buyerId: l.buyerId, itemTitle: l.item?.title || l.titleHint, itemId: l.itemId,
-      itemPrice: l.item?.price || 0, currency: "GBP", proposedMessage: l.draft?.text || "(drafted at send time)", reasoning: l.draft?.reasoning || "",
-      isBelowFloor: !!l.isBelowFloor, floorPrice: l.floorPrice || null, mode: l.state === "awaiting_approval" ? "review" : "auto", sendAt: l.sendAt || null, createdAt: l.createdAt,
+      id: l.id, kind: "lead", type: "message.unsolicited", title: l.item?.title || l.titleHint, buyer: l.buyer?.login || l.buyerId,
+      price: l.item?.price ?? null, text: l.draft?.text || "", reasoning: l.draft?.reasoning || "", isBelowFloor: !!l.isBelowFloor,
+      floorPrice: l.floorPrice ?? null, reason: l.reason, createdAt: l.updatedAt || l.createdAt,
     }));
-  const likesLog = all.map((l) => ({
-    id: l.id, likedAt: l.likedAt ? Date.parse(l.likedAt) : l.createdAt, agentStatus: l.dryRun ? "dry_run" : LIKE_STATUS[l.state] || l.state,
-    agentReasoning: l.reason ? `${l.state}: ${l.reason}` : l.dryRun ? `would have sent: ${l.sentText}` : l.draft?.reasoning || "",
-    buyerHandle: l.buyer?.login || "", itemTitle: l.item?.title || l.titleHint || "", itemId: l.itemId, buyerId: l.buyerId, itemPrice: l.item?.price || 0,
-  }));
+  for (const a of queued) {
+    if (a.source?.kind === "lead") continue;
+    approvals.push({ id: `guard:${a.key}`, kind: "guard", type: a.type, title: a.summary, text: a.payload?.text || "", createdAt: a.createdAt });
+  }
+  const newestFirst = (l) => l.slice().reverse();
+  const key = settings.api_key || "";
   return {
-    enabled: settings.enabled, mode: settings.mode || "auto", globalFloorPct: settings.globalFloorPct || 75, dailyLimit: settings.daily_limit,
-    minDelayMin: settings.minDelayMin || 5, maxDelayMin: settings.maxDelayMin || 30, apiKey: settings.api_key || "",
-    pendingQueue, likesLog, sentToday: status.budgetsUsed?.unsolicited?.day || 0, leads: all, guard: status,
+    settings: { enabled: !!settings.enabled, apiKeySet: !!key, apiKeyTail: key.slice(-4), globalFloorPct: settings.globalFloorPct || 75, persona: settings.persona || "" },
+    guard: status,
+    defaults: { budgets: DEFAULT_BUDGETS, quietHours: DEFAULT_QUIET_HOURS },
+    approvals,
+    audit: {
+      dryRun: newestFirst(await guard.getAuditLog({ status: "dry_run", limit: 20 })),
+      executed: newestFirst(await guard.getAuditLog({ status: "executed", limit: 20 })),
+    },
+    leads: all.slice(0, 200),
   };
 }
 
@@ -91,35 +97,74 @@ async function broadcast() {
   let tabs = [];
   try { tabs = await chrome.tabs.query({ url: "https://www.vinted.co.uk/*" }); } catch { return; }
   if (!tabs.length) return;
-  const data = await getSidebarState();
-  for (const tab of tabs) chrome.tabs.sendMessage(tab.id, { type: "sidebar_state_update", data }, () => void chrome.runtime.lastError);
+  const data = await getState();
+  for (const tab of tabs) chrome.tabs.sendMessage(tab.id, { type: "STATE_UPDATED", data }, () => void chrome.runtime.lastError);
 }
 
-const SETTINGS_MAP = { apiKey: "api_key", globalFloorPct: "globalFloorPct", dailyLimit: "daily_limit", minDelayMin: "minDelayMin", maxDelayMin: "maxDelayMin", mode: "mode", enabled: "enabled", persona: "persona" };
+// Kill switch / modes / breaker changed anywhere (popup, sidebar, guard) → push fresh state.
+let broadcastTimer = null;
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "sync" && !("guardState" in changes) && !(leads.LEADS_KEY in changes)) return;
+  clearTimeout(broadcastTimer);
+  broadcastTimer = setTimeout(() => broadcast().catch(() => {}), 300);
+});
+
+const SETTINGS_MAP = { apiKey: "api_key", globalFloorPct: "globalFloorPct", enabled: "enabled", persona: "persona" };
 async function handleSaveSettings(s) {
   const patch = {};
   for (const [k, v] of Object.entries(SETTINGS_MAP)) if (s[k] !== undefined) patch[v] = s[k];
+  if (patch.globalFloorPct !== undefined) patch.globalFloorPct = Math.min(100, Math.max(50, Math.round(Number(patch.globalFloorPct) || 75)));
+  if (patch.persona !== undefined) patch.persona = String(patch.persona).slice(0, 500);
   await saveSettings(patch);
   await broadcast();
   return { ok: true };
 }
 
+/** Budget overrides can only lower the defaults; anything higher is clamped. */
+export function clampBudgets(overrides = {}) {
+  const out = {};
+  for (const [bucket, lim] of Object.entries(overrides || {})) {
+    const def = DEFAULT_BUDGETS[bucket];
+    if (!def || typeof lim !== "object") continue;
+    for (const f of ["perHour", "perDay"]) {
+      const v = Math.floor(Number(lim[f]));
+      if (Number.isFinite(v) && v >= 0) (out[bucket] = out[bucket] || {})[f] = Math.min(v, def[f]);
+    }
+  }
+  return out;
+}
+
+async function discardApproval(id) {
+  if (String(id).startsWith("guard:")) {
+    await guard.removeApproval(String(id).slice(6));
+    return { ok: true };
+  }
+  return leads.discard(id);
+}
+
 // ── Message router ───────────────────────────────────────────────────────────
 
+const ok = () => ({ ok: true });
 const ROUTES = {
-  "presence.heartbeat": () => guard.recordPresence().then(() => ({ ok: true })),
-  "guard.status": () => guard.getStatus(),
-  poll_now: () => scheduler.runNow("poll-leads").then(() => ({ ok: true })),
-  poll_if_stale: () => maybePoll().then((ran) => ({ ok: true, ran })),
-  get_sidebar_state: () => {
-    maybePoll().then((ran) => ran && broadcast()).catch(() => {});
-    return getSidebarState();
+  // Sidebar (typed, H0-06)
+  GET_STATE: () => {
+    maybePoll().catch(() => {});
+    return getState();
   },
-  approve_pending: (m) => leads.approve(m.id, m.message).finally(broadcast),
-  skip_pending: (m) => leads.discard(m.id).finally(broadcast),
-  cancel_pending: (m) => leads.discard(m.id).finally(broadcast),
-  save_settings: (m) => handleSaveSettings(m.settings || {}),
-  settings_changed: () => broadcast().then(() => ({ ok: true })),
+  APPROVE: (m) => leads.approve(m.id, m.text).finally(broadcast),
+  DISCARD: (m) => discardApproval(m.id).finally(broadcast),
+  SET_MODE: (m) => guard.setMode(m.actionType, m.mode).then(ok),
+  SET_KILL_SWITCH: (m) => guard.setKillSwitch(!!m.on).then(ok),
+  RESET_BREAKER: () => guard.resetBreaker().then(ok),
+  SET_QUIET_HOURS: (m) => guard.setQuietHours(m.quietHours || {}).then(ok),
+  SET_BUDGETS: (m) => guard.setBudgetOverrides(clampBudgets(m.overrides)).then(ok),
+  SAVE_SETTINGS: (m) => handleSaveSettings(m.settings || {}),
+  // Popup and debug
+  "presence.heartbeat": () => guard.recordPresence().then(ok),
+  "guard.status": () => guard.getStatus(),
+  poll_now: () => scheduler.runNow("poll-leads").then(ok),
+  poll_if_stale: () => maybePoll().then((ran) => ({ ok: true, ran })),
+  settings_changed: () => broadcast().then(ok),
   debug_force_send: () => leads.debugForce({ queue: false }).finally(broadcast),
   debug_force_queue: () => leads.debugForce({ queue: true }).finally(broadcast),
 };

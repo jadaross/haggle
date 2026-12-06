@@ -51,30 +51,30 @@
   </div>
 
   <section class="mode-section">
-    <div class="section-label">AGENT MODE</div>
+    <div class="section-label">OPENERS TO FAVOURITERS</div>
     <div class="mode-options">
+      <label class="mode-option" data-mode="dry_run">
+        <input type="radio" name="mode" value="dry_run" class="mode-radio-input" />
+        <div class="mode-radio-dot"></div>
+        <div class="mode-text">
+          <span class="mode-label">Dry-run</span>
+          <span class="mode-desc">Drafts and logs what it would send. Nothing leaves.</span>
+        </div>
+      </label>
+      <label class="mode-option" data-mode="approve">
+        <input type="radio" name="mode" value="approve" class="mode-radio-input" />
+        <div class="mode-radio-dot"></div>
+        <div class="mode-text">
+          <span class="mode-label">Approve each</span>
+          <span class="mode-desc">Every opener waits for you in the sidebar.</span>
+        </div>
+      </label>
       <label class="mode-option" data-mode="auto">
         <input type="radio" name="mode" value="auto" class="mode-radio-input" />
         <div class="mode-radio-dot"></div>
         <div class="mode-text">
           <span class="mode-label">Auto</span>
-          <span class="mode-desc">Agent acts within your floor. No interruptions.</span>
-        </div>
-      </label>
-      <label class="mode-option" data-mode="threshold">
-        <input type="radio" name="mode" value="threshold" class="mode-radio-input" />
-        <div class="mode-radio-dot"></div>
-        <div class="mode-text">
-          <span class="mode-label">Approve below floor</span>
-          <span class="mode-desc">Auto above floor. Asks you before going lower.</span>
-        </div>
-      </label>
-      <label class="mode-option" data-mode="manual">
-        <input type="radio" name="mode" value="manual" class="mode-radio-input" />
-        <div class="mode-radio-dot"></div>
-        <div class="mode-text">
-          <span class="mode-label">Manual</span>
-          <span class="mode-desc">Every message needs your approval first.</span>
+          <span class="mode-desc">Sends within your limits; asks before going below your floor.</span>
         </div>
       </label>
     </div>
@@ -103,7 +103,7 @@
     </div>
     <div class="stat">
       <span id="stat-negotiating" class="stat-val">—</span>
-      <span class="stat-lbl">NEGOTIATING</span>
+      <span class="stat-lbl">IN QUEUE</span>
     </div>
   </section>
 

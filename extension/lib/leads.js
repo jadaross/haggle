@@ -349,7 +349,10 @@ export async function approve(id, editedText) {
   await scheduler.cancel(SEND_JOB, id);
   const out = await runGuarded(lead, text, { approved: true });
   if (out?.blocked) return { ok: false, error: `blocked:${out.blocked}` };
-  if (out.state === "sent") return { ok: true, dryRun: !!out.dryRun };
+  if (out.state === "sent") {
+    await guard.removeApproval(openerKey(lead)); // the guard only clears it itself on a real send
+    return { ok: true, dryRun: !!out.dryRun };
+  }
   return { ok: false, error: out.reason || out.state };
 }
 

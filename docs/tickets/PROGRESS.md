@@ -13,6 +13,7 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 | H0-04 | ✅ done (writes unverified) | see `git log --grep H0-04` | `lib/messages.js` (normaliser for both shapes, `whoSpokeLast`, read-only `findConversation`, `getConversation`), `vintedWrites.openInquiry/sendReply/markRead` with `messagingApi` flag (default `legacy` until H0-08), `lib/vinted-api.js` deleted, SW migrated (B3, B4 fixed). |
 | H0-08 | ⏳ prep done, waiting on user | see `git log --grep H0-08` | `lib/debug-write.js` + `self.debugWrite` (refused unless sync `debugWrites: true`; bypasses mode, respects kill switch/breaker, trips on 403/429/DataDome), `vintedWrites.sendOffer`. User steps below. |
 | H0-05 | ✅ done | see `git log --grep H0-05` | `lib/scheduler.js`, `lib/leads.js`, `lib/backend-client.js` (`/v2/leads/draft`); SW is 162 lines of wiring. B4/B7/B8 fixed. Deleted `render-client.js`, `rate-limiter.js`, `session.js` (+ the `cookies` permission). **User soak pending** (below). |
+| H0-06 | ✅ done | see `git log --grep H0-06` | Sidebar split into `sidebar-util/css/views.js` + `sidebar.js` (shared `window.Haggle`), tabs Today · Leads · Inbox · Pricing · Settings, safety strip, in-sidebar confirms, typed SW messages + `STATE_UPDATED`. Popup mode picker now sets the guard mode for openers. |
 | H0-07 | ✅ done | see `git log --grep H0-07` | Migration `0002_v2_core`, `/v2` router, shared schemas + `docs/schemas/*.json`, `v2_opening` structured prompt, floor/content guard, `generate_structured`, `/admin/api-keys`. Deployed 5 Dec: deploy log shows `0001 → 0002_v2_core`; `/v2/settings` 401s on a bad key (so the DB is reachable), OpenAPI lists `/v2/*` with `/events/favourite` deprecated. |
 
 ## How to run the tests
@@ -59,6 +60,11 @@ Running log for the ticket run. Newest entries at the bottom of each section.
 - H0-05: `sent` with `dryRun: true` is the dry-run end state. Below-floor drafts in `auto` go to `awaiting_approval` (reason `below_floor`) without a guard entry; `approve` mode goes through the guard's queue (reason `mode_approve`).
 - H0-05: the old sidebar is fed from `leads` (`likesLog`/`pendingQueue` derived in `getSidebarState`) instead of writing `likes_log`; H0-06 replaces it. The state snapshot also carries `leads` and `guard`.
 - H0-05: the session-cookie check is gone: the Vinted client already handles auth (refresh on 401, `auth` errors), and jobs need a Vinted tab anyway.
+
+- H0-06: the sidebar never sees the API key: `GET_STATE` sends `apiKeySet` and the last 4 characters; the key field is write-only.
+- H0-06: "Needs you" shows lead approvals (approve / edit / discard) and any non-lead guard approvals (discard only, since their `execute` isn't persisted). Choosing `auto` in a mode selector, or "enable auto" on a dry-run entry, opens the same confirmation listing the limits.
+- H0-06: the popup's three modes now map to the guard's `message.unsolicited` mode (`dry_run | approve | auto`); the old `settings.mode` is unused. "Negotiating" became "In queue" (leads enriched/scheduled/drafted).
+- H0-06: the old header mode picker and the "done" tab are gone; old `likes_log` / `pending_queue` storage is no longer read or written.
 
 ## New findings
 - **5 Dec 2026, H0-02 live read-only check** (own tab, keys/counts only; all ✅ in `vinted-api.md` updated):

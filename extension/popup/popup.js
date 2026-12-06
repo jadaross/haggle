@@ -1,15 +1,10 @@
-import {
-  getSettings,
-  saveSettings,
-  getDailyCount,
-  getPendingQueue,
-  getLikesLog,
-} from "../lib/storage.js";
+import { getSettings, saveSettings } from "../lib/storage.js";
 import { guard } from "../lib/guard.js";
 
 const $ = (id) => document.getElementById(id);
 
-let currentMode = "auto";
+let currentMode = "dry_run";
+const MODE_TYPE = "message.unsolicited";
 let saveTimer = null;
 const EXAMPLE_PRICE = 50; // shown in the floor example line
 
@@ -35,42 +30,37 @@ async function init() {
   });
 
   const settings = await getSettings();
-  const pendingQueue = await getPendingQueue();
-  const likesLog = await getLikesLog();
-  const sentToday = await getDailyCount();
+  const { leads = {} } = await chrome.storage.local.get("leads");
+  const all = Object.values(leads);
 
   // Toggle
   $("enabled-toggle").checked = settings.enabled;
 
-  await renderSafety();
+  const status = await renderSafety();
 
-  // Mode selector
-  currentMode = settings.mode || "auto";
+  // Mode for openers (the guard's per-type mode; H0-05/H0-06)
+  currentMode = status.modes[MODE_TYPE] || "dry_run";
   setActiveMode(currentMode);
 
   // Discount slider (storage uses globalFloorPct; UI exposes max discount)
-  const floor = settings.globalFloorPct || 75;
-  const discount = floorToDiscount(floor);
+  const discount = floorToDiscount(settings.globalFloorPct || 75);
   $("floor-pct").value = discount;
   $("floor-value").textContent = `${discount}% off`;
   updateFloorExample(discount);
-  toggleFloorSection(currentMode);
 
-  // Pending banner
-  const queueLen = pendingQueue.length;
+  // Pending banner: leads waiting for approval
+  const queueLen = all.filter((l) => l.state === "awaiting_approval").length;
   const banner = $("pending-banner");
-  if (queueLen > 0 && currentMode !== "auto") {
+  if (queueLen > 0) {
     banner.classList.remove("hidden");
-    $("pending-banner-text").textContent =
-      `${queueLen} ${queueLen === 1 ? "item needs" : "items need"} review`;
+    $("pending-banner-text").textContent = `${queueLen} ${queueLen === 1 ? "item needs" : "items need"} review`;
   } else {
     banner.classList.add("hidden");
   }
 
-  // Stats strip
-  $("stat-sent").textContent = String(sentToday);
-  const negotiating = likesLog.filter((e) => e.agentStatus === "negotiating").length;
-  $("stat-negotiating").textContent = String(negotiating);
+  // Stats strip: sent today (guard budget) and leads in flight
+  $("stat-sent").textContent = String(status.budgetsUsed?.unsolicited?.day ?? 0);
+  $("stat-negotiating").textContent = String(all.filter((l) => ["enriched", "scheduled", "drafted"].includes(l.state)).length);
 }
 
 function setActiveMode(mode) {
@@ -83,12 +73,6 @@ function setActiveMode(mode) {
       el.querySelector("input").checked = false;
     }
   });
-}
-
-function toggleFloorSection(mode) {
-  const section = $("floor-section");
-  if (mode === "manual") section.classList.add("hidden");
-  else section.classList.remove("hidden");
 }
 
 function debouncedSave(patch, immediate = false) {
@@ -117,8 +101,7 @@ document.querySelectorAll(".mode-option").forEach((el) => {
     const mode = el.dataset.mode;
     currentMode = mode;
     setActiveMode(mode);
-    toggleFloorSection(mode);
-    debouncedSave({ mode }, true);
+    guard.setMode(MODE_TYPE, mode).then(notifyBackground);
   });
 });
 
@@ -153,6 +136,7 @@ $("pending-link").addEventListener("click", async (e) => {
 
 export async function renderSafety() {
   const status = await guard.getStatus();
+  try { setActiveMode(status.modes[MODE_TYPE] || "dry_run"); } catch { /* mode radios not mounted */ }
   $("kill-toggle").checked = status.killSwitch;
   $("kill-section").classList.toggle("engaged", status.killSwitch);
   $("kill-desc").textContent = status.killSwitch
@@ -169,6 +153,7 @@ export async function renderSafety() {
   } else {
     banner.classList.add("hidden");
   }
+  return status;
 }
 
 $("kill-toggle").addEventListener("change", async (e) => {

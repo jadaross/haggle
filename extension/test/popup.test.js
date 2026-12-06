@@ -40,4 +40,11 @@ describe("popup safety controls", () => {
     await vi.waitFor(async () => expect((await guard.getStatus()).breaker.open).toBe(false));
     await vi.waitFor(() => expect(banner.classList.contains("hidden")).toBe(true));
   });
+
+  it("the mode picker sets the guard mode for openers (default dry-run)", async () => {
+    await loadPopup();
+    expect(document.querySelector('.mode-option[data-mode="dry_run"]').classList.contains("active")).toBe(true);
+    document.querySelector('.mode-option[data-mode="approve"]').dispatchEvent(new Event("click"));
+    await vi.waitFor(async () => expect((await guard.getStatus()).modes["message.unsolicited"]).toBe("approve"));
+  });
 });

@@ -47,6 +47,9 @@
       ],
       "js": [
         "lib/presence.js",
+        "content-script/sidebar-util.js",
+        "content-script/sidebar-css.js",
+        "content-script/sidebar-views.js",
         "content-script/sidebar.js"
       ],
       "run_at": "document_idle"

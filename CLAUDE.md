@@ -42,6 +42,10 @@ alembic upgrade head
 
 No build step. Load it in Chrome via **Extensions → Load unpacked → select the `extension/` directory**.
 
+Tests: `cd extension && npx vitest run` (Vitest; jsdom for the sidebar and popup).
+
+**Sidebar (H0-06)** is several classic content scripts sharing `window.Haggle`, loaded in order by `manifest.json`: `sidebar-util.js` → `sidebar-css.js` → `sidebar-views.js` (pure `(snapshot, ui) → HTML`) → `sidebar.js` (Shadow DOM mount + events). It talks to the SW only with typed messages (`GET_STATE`, `APPROVE`, `DISCARD`, `SET_MODE`, `SET_KILL_SWITCH`, `RESET_BREAKER`, `SET_QUIET_HOURS`, `SET_BUDGETS`, `SAVE_SETTINGS`) and re-renders on the single `STATE_UPDATED` broadcast (sent on sync-storage, `guardState` or `leads` changes). Tabs: Today (safety strip, needs-you, dry-run log, recent activity) · Leads · Inbox/Pricing placeholders · Settings. Confirmations (breaker reset, enabling auto) are rendered in the sidebar, never `window.confirm`. Budget overrides can only lower the defaults (clamped in the UI, the SW and the guard).
+
 ## Architecture
 
 ### Request flow
