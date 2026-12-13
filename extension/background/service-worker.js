@@ -361,6 +361,7 @@ const ROUTES = {
   },
   APPROVE: (m) => (String(m.id).startsWith("ladder:") ? ladder.approve(String(m.id).slice(7)) : leads.approve(m.id, m.text)).finally(broadcast),
   DISCARD: (m) => discardApproval(m.id).finally(broadcast),
+  SEND_NOW: (m) => leads.sendNow(m.id ? [String(m.id)] : null).finally(broadcast), // no id = every queued opener
   SET_MODE: (m) => guard.setMode(m.actionType, m.mode).then(ok),
   SET_KILL_SWITCH: (m) => guard.setKillSwitch(!!m.on).then(ok),
   RESET_BREAKER: () => guard.resetBreaker().then(ok),

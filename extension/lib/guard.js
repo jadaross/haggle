@@ -497,6 +497,31 @@ export function humanDelay(type) {
   return rand(30_000, 120_000);
 }
 
+/**
+ * When the next `n` writes of `type` could go, given the budgets already used
+ * (its bucket and the global one): each at least `gapMs(i)` after the previous.
+ * A plan only: guard.run still checks every write when it happens.
+ */
+export async function plannedSlots(type, n, { from = now(), gapMs = () => 0 } = {}) {
+  const cfg = await getSyncConfig();
+  const state = await getState();
+  const buckets = [...new Set([bucketOf(type), "global"])];
+  const logs = Object.fromEntries(buckets.map((b) => [b, [...(state.budgetLog[b] || [])]]));
+  const out = [];
+  let t = from;
+  for (let i = 0; i < n; i++) {
+    if (i > 0) t = Math.max(t, out[i - 1] + gapMs(i));
+    for (let guardLoop = 0; guardLoop < 50; guardLoop++) {
+      const waits = buckets.map((b) => budgetRetryAfter(logs[b], cfg.budgets[b], t)).filter((w) => w != null);
+      if (!waits.length) break;
+      t += Math.max(...waits);
+    }
+    out.push(t);
+    for (const b of buckets) logs[b].push(t);
+  }
+  return out;
+}
+
 export async function getStatus() {
   const ts = now();
   const cfg = await getSyncConfig();
@@ -595,6 +620,7 @@ export function setNotifier(fn) {
 }
 
 export const guard = {
+  plannedSlots,
   run,
   read,
   humanDelay,

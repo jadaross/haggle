@@ -39,6 +39,25 @@ const TERMINAL = new Set(["sent", "skipped", "discarded"]);
 const FATAL_KINDS = new Set(["challenge", "forbidden", "rate_limited", "auth", "no_tab"]);
 
 const isFatal = (err) => err?.name === "GuardBlockedError" || FATAL_KINDS.has(err?.kind);
+
+/** A lead Haggle has held longer than this waits for you instead of sending late. */
+export const STALE_MS = 48 * HOUR;
+/** "Send all now": openers go out this far apart (the guard's own minimum is 4 min). */
+export const SEND_NOW_GAP_MS = [4 * MIN, 6 * MIN];
+
+// Errors that mean "you're away" (laptop asleep, offline, no Vinted tab, logged out, Vinted pausing us),
+// not "this lead is bad": the lead waits for you to come back and never uses up a try.
+const AWAY_KINDS = new Set(["network", "no_tab", "server", "auth", "challenge", "forbidden", "rate_limited"]);
+export function awayReason(err) {
+  if (!err) return null;
+  if (err.name === "GuardBlockedError") return err.reason || "paused";
+  if (err.name === "VintedError" && AWAY_KINDS.has(err.kind)) return err.kind === "no_tab" ? "no_vinted_tab" : err.kind === "network" || err.kind === "server" ? "offline" : `vinted_${err.kind}`;
+  if (err.name === "BackendError" && err.status === 0) return "offline";
+  if (err instanceof TypeError && /fetch|network/i.test(err.message || "")) return "offline";
+  return null;
+}
+/** How long Haggle has been holding this lead (since it was queued, not since the favourite). */
+const queuedForMs = (lead) => Date.now() - (lead.createdAt || Date.now());
 const jitter = (loMs, hiMs) => loMs + Math.floor(Math.random() * (hiMs - loMs));
 const openerKey = (lead) => `opener:${lead.itemId}:${lead.buyerId}`;
 
@@ -207,6 +226,7 @@ export async function enrich(lead) {
     }
   } catch (err) {
     if (isFatal(err)) throw err;
+    if (awayReason(err)) return updateLead(lead.id, { lastError: err.message }); // offline: the next poll tries again, no try used
     const tries = (lead.tries || 0) + 1;
     if (tries >= MAX_TRIES) return updateLead(lead.id, { state: "skipped", reason: "enrich_failed", tries, lastError: err.message });
     return updateLead(lead.id, { tries, lastError: err.message });
@@ -285,6 +305,13 @@ async function retryLater(lead, reason, ctx) {
   return updateLead(lead.id, { state: "scheduled", sendAt: when });
 }
 
+/** Away (offline, asleep, no tab): look again soon, without counting a try. */
+function waitForReturn(lead, reason, ctx) {
+  const quick = reason === "offline" || reason === "no_vinted_tab";
+  const delay = quick ? jitter(5 * MIN, 10 * MIN) : jitter(30 * MIN, 60 * MIN);
+  return waitUntil(lead, Date.now() + delay, reason, ctx);
+}
+
 async function waitUntil(lead, whenMs, reason, ctx) {
   if (ctx?.reschedule) await ctx.reschedule(whenMs);
   else await scheduler.at(SEND_JOB, lead.id, whenMs, { leadId: lead.id });
@@ -302,7 +329,9 @@ export async function sendLead(leadId, ctx = null, { forceApproval = false } = {
   const status = await guard.getStatus();
   const mode = status.modes["message.unsolicited"];
   if (mode === "off" && !forceApproval) return skip(lead, "mode_off");
-  if (mode !== "dry_run" && !forceApproval) {
+  // Too old to send on its own (you were away a long time): draft it and let you decide.
+  const stale = mode !== "dry_run" && queuedForMs(lead) > STALE_MS;
+  if (mode !== "dry_run" && !forceApproval && !stale) {
     const q = quietHoursRemainingMs(Date.now(), status.quietHours);
     if (q > 0) return waitUntil(lead, Date.now() + q + jitter(5 * MIN, 40 * MIN), "quiet_hours", ctx);
   }
@@ -337,6 +366,9 @@ export async function sendLead(leadId, ctx = null, { forceApproval = false } = {
     if (err?.name === "GuardBlockedError" && err.retryAfterMs != null) {
       return waitUntil(lead, Date.now() + err.retryAfterMs + jitter(MIN, 10 * MIN), err.reason, ctx);
     }
+    // Away (asleep, offline, no tab): wait for you without using a try, until the lead is 48 h old.
+    const away = awayReason(err);
+    if (away && queuedForMs(lead) <= STALE_MS) return waitForReturn(lead, away, ctx);
     console.warn(`[Haggle] lead ${lead.id}: re-check failed, not sending:`, err?.message);
     return retryLater(lead, "recheck_failed", ctx);
   }
@@ -377,6 +409,8 @@ export async function sendLead(leadId, ctx = null, { forceApproval = false } = {
       if (err.status === 422) return skip(lead, `draft_rejected:${err.code}`);
       if (err.status === 429) return waitUntil(lead, Date.now() + 3 * HOUR + jitter(0, 30 * MIN), "server_daily_limit", ctx);
     }
+    const away = awayReason(err);
+    if (away && queuedForMs(lead) <= STALE_MS) return waitForReturn(lead, away, ctx);
     return retryLater(lead, "generation_failed", ctx);
   }
   const draft = {
@@ -390,8 +424,8 @@ export async function sendLead(leadId, ctx = null, { forceApproval = false } = {
   const isBelowFloor = belowFloor({ text: draft.text, intendedDiscountPct: draft.intendedDiscountPct, price: item.price, floorPct });
   lead = await updateLead(lead.id, { state: "drafted", draft, floorPct, floorPrice: Math.round(item.price * floorPct) / 100, isBelowFloor, tries: 0 });
 
-  if (forceApproval || (isBelowFloor && mode === "auto")) {
-    return updateLead(lead.id, { state: "awaiting_approval", reason: forceApproval ? "debug" : "below_floor" });
+  if (forceApproval || stale || (isBelowFloor && mode === "auto")) {
+    return updateLead(lead.id, { state: "awaiting_approval", reason: forceApproval ? "debug" : stale ? "stale" : "below_floor" });
   }
   return runGuarded(lead, draft.text, { ctx });
 }
@@ -476,6 +510,40 @@ export async function approve(id, editedText) {
 }
 
 /** Discard a lead the user doesn't want sent. */
+// ── Send now (sidebar) ───────────────────────────────────────────────────────
+
+const SENDABLE = new Set(["enriched", "scheduled"]);
+export const isSendable = (l) => !!l && SENDABLE.has(l.state);
+
+/**
+ * Bring queued openers forward: the first goes now, the rest SEND_NOW_GAP_MS apart
+ * and inside the guard's budgets (3 an hour, 4 min apart by default). Each still
+ * runs the normal send job: re-check, draft, guard (mode, quiet hours, caps).
+ * `ids` = one lead (Send now) or null for every queued lead (Send all now).
+ */
+export async function sendNow(ids = null) {
+  const all = await getLeads();
+  const queue = (ids ? ids.map((id) => all[id]) : Object.values(all))
+    .filter(isSendable)
+    .sort((a, b) => (a.sendAt || a.createdAt || 0) - (b.sendAt || b.createdAt || 0));
+  if (!queue.length) return { ok: false, error: "nothing_queued" };
+  // Single "Send now" fits in front of what's already planned; "Send all" re-plans the whole queue.
+  const slots = await guard.plannedSlots("message.unsolicited", queue.length, {
+    gapMs: () => jitter(SEND_NOW_GAP_MS[0], SEND_NOW_GAP_MS[1]),
+  });
+  const planned = [];
+  for (let i = 0; i < queue.length; i++) {
+    const when = Math.max(Date.now(), slots[i]);
+    await scheduler.at(SEND_JOB, queue[i].id, when, { leadId: queue[i].id });
+    await updateLead(queue[i].id, { state: "scheduled", sendAt: when, waitReason: null, sendNowAt: Date.now() });
+    planned.push({ id: queue[i].id, sendAt: when });
+  }
+  const r = await chrome.storage.local.get(LAST_SEND_AT_KEY);
+  const last = planned.at(-1).sendAt;
+  if (!ids && last > (r[LAST_SEND_AT_KEY] || 0)) await chrome.storage.local.set({ [LAST_SEND_AT_KEY]: last });
+  return { ok: true, planned };
+}
+
 export async function discard(id) {
   const lead = await getLead(id);
   if (!lead) return { ok: false, error: "not_found" };

@@ -196,6 +196,14 @@
     ["skipped", "Skipped", (l) => l.state === "skipped" || l.state === "discarded"],
   ];
   const STATE_WORDS = { detected: "New", enriched: "Getting ready", scheduled: "Scheduled", drafted: "Drafted" };
+  const SENDABLE = ["enriched", "scheduled"];
+  const WAIT_WORDS = {
+    offline: "you're offline, sends when you're back",
+    no_vinted_tab: "no Vinted tab open, sends when you open one",
+    user_absent: "you've been away, sends when you're back",
+    quiet_hours: "quiet hours",
+    vinted_auth: "logged out of Vinted, sends when you log back in",
+  };
 
   function leadStatus(l, now = Date.now()) {
     if (l.state === "awaiting_approval") return ["teal", "Waiting for you"];
@@ -219,16 +227,22 @@
       const [tone, status] = leadStatus(l);
       const fb = l.buyer?.feedbackCount;
       const who = [esc(l.buyer?.login || l.buyerId), fb == null ? "" : fb === 0 ? "no reviews" : `${fb} ${fb === 1 ? "review" : "reviews"}`].filter(Boolean).join(" · ");
-      const wait = l.waitReason && !["sent", "skipped", "discarded", "awaiting_approval"].includes(l.state) ? `<div class="item-sub">Waiting: ${esc(U.words(l.waitReason))}</div>` : "";
+      const wait = l.waitReason && !["sent", "skipped", "discarded", "awaiting_approval"].includes(l.state) ? `<div class="item-sub">Waiting: ${esc(WAIT_WORDS[l.waitReason] || U.words(l.waitReason))}</div>` : "";
+      const sendNow = SENDABLE.includes(l.state) ? `<button class="btn btn-small" data-action="send-now" data-lead-id="${esc(l.id)}">Send now</button>` : "";
       return `<div class="lead-row" data-lead="${esc(l.id)}" data-state="${esc(l.state)}" data-action="open-item" data-item="${esc(l.itemId)}" role="button" tabindex="0">${thumb(l.item?.photo)}
         <div class="item-main">
           <div class="item-line"><span class="item-title">${esc(l.item?.title || l.titleHint || `Item ${l.itemId}`)}</span>${l.item?.price ? `<span class="item-price num">${esc(U.money(l.item.price))}</span>` : ""}</div>
           <div class="item-line sub"><span class="item-sub">${who}</span><span class="lead-status ${tone}"><span class="dot"></span>${esc(status)}</span></div>
           ${wait}
         </div>
+        ${sendNow}
       </div>`;
     }).join("");
-    return chips + (rows || `<div class="empty">No leads in this list.</div>`);
+    const queued = leads.filter((l) => SENDABLE.includes(l.state)).length;
+    const sendAll = queued
+      ? `<div class="send-all row"><span class="muted">${queued} queued. Sent one by one, about 4 to 6 min apart.</span><button class="btn btn-primary btn-small" data-action="send-all-now">Send all now</button></div>`
+      : "";
+    return chips + sendAll + (rows || `<div class="empty">No leads in this list.</div>`);
   };
 
   V.inbox = () => `<div class="placeholder">Inbox is coming next. Buyer replies, drafts and offers will appear here in one place.</div>`;

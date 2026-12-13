@@ -233,6 +233,8 @@
       .queue-card { padding: 14px 0; display: flex; flex-direction: column; gap: 10px; }
       .item-row, .lead-row { display: flex; gap: 12px; align-items: flex-start; }
       .lead-row { padding: 12px 0; }
+      .lead-row .btn-small, .send-all .btn-small { padding: 4px 10px; font-size: 12px; white-space: nowrap; flex: none; }
+      .send-all { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
       .thumb {
         flex: none;
         width: 48px;

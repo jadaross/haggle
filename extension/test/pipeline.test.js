@@ -189,9 +189,9 @@ describe("send:<leadId>", () => {
     expect(backend.calls).toEqual([]);
   });
 
-  it("re-check throws → no send, rescheduled with backoff; after 3 failures → skipped recheck_failed", async () => {
+  it("re-check throws a real error → no send, rescheduled with backoff; after 3 failures → skipped recheck_failed", async () => {
     await pollWithEmptyInbox();
-    fakeVinted.on("GET", "api.vinted.co.uk/messaging/main/inbox", fakeVinted.status(500));
+    fakeVinted.on("GET", "api.vinted.co.uk/messaging/main/inbox", fakeVinted.status(400));
     await fireSend("n-1001");
     let l = await leads.getLead("n-1001");
     expect(l).toMatchObject({ state: "scheduled", tries: 1 });
@@ -203,7 +203,7 @@ describe("send:<leadId>", () => {
     expect(chrome._.alarms.get("send:n-1001")).toBeUndefined();
     expect(fakeVinted.writes()).toEqual([]);
     expect(backend.calls).toEqual([]);
-    expect(await guard.automationPaused()).toBeNull(); // a 500 doesn't trip the breaker
+    expect(await guard.automationPaused()).toBeNull(); // a 400 doesn't trip the breaker
   });
 
   it("quiet hours → rescheduled to after 08:00 + jitter, no draft, no write", async () => {
@@ -332,5 +332,121 @@ describe("sidebar routes (H0-06)", () => {
     expect(await guard.automationPaused()).toBeNull();
     await drive(ask({ type: "SET_MODE", actionType: "message.reply", mode: "approve" }));
     expect((await guard.getStatus()).modes["message.reply"]).toBe("approve");
+  });
+});
+
+describe("away from the laptop (asleep, offline, no tab) never fails a lead", () => {
+  const offline = () => fakeVinted.on("GET", "api.vinted.co.uk/messaging/main/inbox", { networkError: true });
+
+  it("offline re-checks wait without using a try, then send once you're back", async () => {
+    await pollWithEmptyInbox();
+    offline();
+    for (let i = 0; i < 6; i++) {
+      await fireSend("n-1001");
+      const l = await leads.getLead("n-1001");
+      expect(l).toMatchObject({ state: "scheduled", waitReason: "offline" });
+      expect(l.tries || 0).toBe(0);
+      const wait = chrome._.alarms.get("send:n-1001").scheduledTime - Date.now();
+      expect(wait).toBeGreaterThan(3 * MIN);
+      expect(wait).toBeLessThanOrEqual(10 * MIN);
+    }
+    emptyInbox(); // back online
+    await fireSend("n-1001");
+    expect(await leads.getLead("n-1001")).toMatchObject({ state: "sent", dryRun: true });
+    expect(await guard.automationPaused()).toBeNull();
+  });
+
+  it("a Vinted 500 while waking up waits too", async () => {
+    await pollWithEmptyInbox();
+    fakeVinted.on("GET", "api.vinted.co.uk/messaging/main/inbox", fakeVinted.status(500));
+    for (let i = 0; i < 4; i++) await fireSend("n-1001");
+    expect(await leads.getLead("n-1001")).toMatchObject({ state: "scheduled", waitReason: "offline" });
+  });
+
+  it("backend unreachable (no Wi-Fi) waits without using a try", async () => {
+    await pollWithEmptyInbox();
+    backend.respond = () => { throw new TypeError("Failed to fetch"); };
+    for (let i = 0; i < 4; i++) await fireSend("n-1001");
+    const l = await leads.getLead("n-1001");
+    expect(l).toMatchObject({ state: "scheduled", waitReason: "offline" });
+    expect(l.tries || 0).toBe(0);
+  });
+
+  it("no Vinted tab: the job waits for one, the lead is untouched", async () => {
+    await pollWithEmptyInbox();
+    const before = await leads.getLead("n-1001");
+    for (const t of await chrome.tabs.query({})) chrome._.removeTab(t.id);
+    await fireSend("n-1001");
+    const after = await leads.getLead("n-1001");
+    expect(after.state).toBe(before.state);
+    expect(after.tries || 0).toBe(0);
+    expect(chrome._.alarms.get("send:n-1001").scheduledTime).toBeGreaterThan(Date.now());
+    expect(backend.calls).toEqual([]);
+  });
+
+  it("held more than 48 h (you were away for days) → drafted and waits for you instead of sending late", async () => {
+    await guard.setMode("message.unsolicited", "auto");
+    await pollWithEmptyInbox();
+    vi.setSystemTime(Date.now() + 49 * 60 * MIN);
+    await chrome.storage.local.set({ lastPresenceAt: Date.now() });
+    await drive(chrome._.fireAlarm("send:n-1001"));
+    expect(await leads.getLead("n-1001")).toMatchObject({ state: "awaiting_approval", reason: "stale" });
+    expect(fakeVinted.writes()).toEqual([]);
+  });
+
+  it("past 48 h, offline errors count as tries again (nothing waits forever)", async () => {
+    await pollWithEmptyInbox();
+    vi.setSystemTime(Date.now() + 49 * 60 * MIN);
+    offline();
+    for (let i = 0; i < 3; i++) await fireSend("n-1001");
+    expect(await leads.getLead("n-1001")).toMatchObject({ state: "skipped", reason: "recheck_failed" });
+  });
+});
+
+describe("Send now", () => {
+  it("Send all now: first goes now, the rest 4–6 min apart and never more than 3 in an hour", async () => {
+    await pollWithEmptyInbox();
+    const queued = Object.values(await leads.getLeads()).filter(leads.isSendable);
+    expect(queued.length).toBeGreaterThanOrEqual(4);
+    const t0 = Date.now();
+    const res = await leads.sendNow();
+    expect(res.ok).toBe(true);
+    const times = res.planned.map((p) => p.sendAt);
+    expect(times[0] - t0).toBeLessThan(MIN);
+    for (let i = 1; i < times.length; i++) expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(4 * MIN);
+    for (let i = 1; i < Math.min(3, times.length); i++) expect(times[i] - times[i - 1]).toBeLessThanOrEqual(6 * MIN);
+    for (let i = 3; i < times.length; i++) expect(times[i] - times[i - 3]).toBeGreaterThanOrEqual(60 * MIN);
+    for (const p of res.planned) expect(chrome._.alarms.get(`send:${p.id}`).scheduledTime).toBe(p.sendAt);
+  });
+
+  it("Send now on one lead fires it straight away through the normal send job", async () => {
+    await guard.setMode("message.unsolicited", "auto");
+    fakeVinted.on("POST", "api.vinted.co.uk/messaging/main/inquiries", { json: { conversation_id: "uuid-100", transaction_id: 6100100 } });
+    fakeVinted.on("POST", "api.vinted.co.uk/messaging/main/conversations/*/replies", { json: { id: "m-1" } });
+    await pollWithEmptyInbox();
+    const before = chrome._.alarms.get("send:n-1001").scheduledTime;
+    const res = await leads.sendNow(["n-1001"]);
+    expect(res.planned[0].sendAt).toBeLessThan(before);
+    expect(res.planned[0].sendAt - Date.now()).toBeLessThan(MIN);
+    await fireSend("n-1001");
+    expect(await leads.getLead("n-1001")).toMatchObject({ state: "sent", dryRun: false });
+    expect(fakeVinted.writes().length).toBe(2);
+  });
+
+  it("a second Send now right after waits for the guard's 4 min gap", async () => {
+    await guard.setMode("message.unsolicited", "auto");
+    fakeVinted.on("POST", "api.vinted.co.uk/messaging/main/inquiries", { json: { conversation_id: "uuid-100", transaction_id: 6100100 } });
+    fakeVinted.on("POST", "api.vinted.co.uk/messaging/main/conversations/*/replies", { json: { id: "m-1" } });
+    await pollWithEmptyInbox();
+    await leads.sendNow(["n-1001"]);
+    await fireSend("n-1001");
+    const res = await leads.sendNow(["n-1002"]);
+    expect(res.planned[0].sendAt - Date.now()).toBeGreaterThanOrEqual(3 * MIN);
+  });
+
+  it("nothing queued → a clear error; sent leads can't be sent again", async () => {
+    await pollWithEmptyInbox();
+    await fireSend("n-1001");
+    expect(await leads.sendNow(["n-1001"])).toEqual({ ok: false, error: "nothing_queued" });
   });
 });

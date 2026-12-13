@@ -101,6 +101,8 @@
     },
     "set-mode": (el) => chooseMode(el.dataset.type, el.dataset.mode),
     "lead-filter": (el) => { ui.leadFilter = el.dataset.filter || "all"; render(); },
+    "send-now": async (el) => { await send({ type: "SEND_NOW", id: el.dataset.leadId }); await load(); },
+    "send-all-now": async () => { await send({ type: "SEND_NOW" }); await load(); },
     "kill-switch": async (el) => { await send({ type: "SET_KILL_SWITCH", on: el.dataset.on === "true" }); await load(); },
     "ask-reset-breaker": () => { ui.confirm = { kind: "reset-breaker" }; render(); },
     "ask-enable-auto": (el) => { ui.confirm = { kind: "enable-auto", actionType: el.dataset.type }; render(); },
